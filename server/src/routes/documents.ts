@@ -18,6 +18,8 @@ import {
   previousMonthBounds,
   todayInTimeZone,
   validateManualExpense,
+  checkTotal,
+  parseEditedItems,
   type CategoryBreakdownItem,
   type ExpenseDocument,
   type MonthSummary,
@@ -267,9 +269,10 @@ const EDIT_FIELD_OF_VALIDATION = { description: "merchant" } as const;
 
 // CA-13.1 / CA-13.2: corrects a saved document: merchant, date, amount, category, payment and note, with the same
 // checks as when an expense is added (CA-03). The app sends all of them (the note may be left out to have none).
-// A manual expense has one product named and valued like the expense, which follows the edit; the products of a
-// scanned receipt or invoice stay as they were read and checked (only the document's own values change).
-// Another user's document gets the same 404 as a missing one.
+// A manual expense has one product named and valued like the expense, which follows the edit. For a scanned receipt
+// or invoice, `items` is the new list of its products (saved ones by id, new ones without one; those left out are
+// removed), which must add up to the amount; without `items` its products stay as they are. Another user's document
+// gets the same 404 as a missing one.
 documents.patch("/:id", async (c) => {
   const user = c.get("user");
   const existing = await prisma.document.findFirst({
@@ -300,6 +303,59 @@ documents.patch("/:id", async (c) => {
     return c.json({ code: "INVALID_EXPENSE", fields: ["category"] }, 400);
   }
 
+  let lineUpdates: Prisma.DocumentLineUpdateManyWithoutDocumentNestedInput | undefined;
+  if (existing.type === "MANUAL") {
+    lineUpdates = {
+      updateMany: { where: {}, data: { name: edited.description, amount: edited.amount, category: edited.category } },
+    };
+  } else if (data.items !== undefined) {
+    const items = parseEditedItems(data.items);
+    const lines = new Map(existing.lines.map((line) => [line.id, line]));
+    // Saved products are named by their id (each at most once, and only this document's); new ones have none.
+    const ids = items?.flatMap((item) => (item.id === undefined ? [] : [item.id])) ?? [];
+    if (!items || new Set(ids).size !== ids.length || ids.some((id) => !lines.has(id))) {
+      return c.json({ code: "INVALID_EXPENSE", fields: ["items"] }, 400);
+    }
+    const owned = await Promise.all(items.map((item) => isUsersCategory(user.id, item.category)));
+    if (owned.includes(false)) {
+      return c.json({ code: "INVALID_EXPENSE", fields: ["items"] }, 400);
+    }
+    // As when the document was checked (CA-11.4): the products add up to the total.
+    if (!checkTotal(edited.amount, items.map((item) => item.amount)).matches) {
+      return c.json({ code: "INVALID_EXPENSE", fields: ["itemsTotal"] }, 400);
+    }
+    const sent = new Map(items.flatMap((item) => (item.id === undefined ? [] : [[item.id, item] as const])));
+    // The products kept stay in their order, followed by the new ones; positions are numbered again from 1.
+    const kept = existing.lines.filter((line) => sent.has(line.id));
+    lineUpdates = {
+      deleteMany: { id: { in: existing.lines.filter((line) => !sent.has(line.id)).map((line) => line.id) } },
+      update: kept.map((line, index) => {
+        const item = sent.get(line.id)!;
+        return {
+          where: { id: line.id },
+          data: {
+            position: index + 1,
+            name: item.name,
+            amount: item.amount,
+            category: item.category,
+            // An invoice line's quantity, unit price and VAT describe its old amount: they go when it changes.
+            ...(line.amount.toFixed(2) === new Prisma.Decimal(item.amount).toFixed(2)
+              ? {}
+              : { quantity: null, unitPrice: null, vatAmount: null }),
+          },
+        };
+      }),
+      create: items
+        .filter((item) => item.id === undefined)
+        .map((item, index) => ({
+          position: kept.length + index + 1,
+          name: item.name,
+          amount: item.amount,
+          category: item.category,
+        })),
+    };
+  }
+
   const updated = await prisma.document.update({
     where: { id: existing.id },
     data: {
@@ -309,9 +365,7 @@ documents.patch("/:id", async (c) => {
       category: edited.category,
       paymentMethod: edited.paymentMethod,
       note: edited.note,
-      ...(existing.type === "MANUAL"
-        ? { lines: { updateMany: { where: {}, data: { name: edited.description, amount: edited.amount, category: edited.category } } } }
-        : {}),
+      lines: lineUpdates,
     },
     include: documentWithLines,
   });

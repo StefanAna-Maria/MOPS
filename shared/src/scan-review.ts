@@ -147,6 +147,36 @@ function isCategoryValue(value: unknown): value is string {
   return isExpenseCategory(value) || isCustomCategoryId(value);
 }
 
+/** US-13: one product of a saved document, as corrected by the user. */
+export type EditedDocumentItem = {
+  /** The saved product being corrected; missing for a product the user adds. */
+  id?: string;
+  name: string;
+  /** The line total WITH VAT; negative for a discount. */
+  amount: string;
+  category: string;
+};
+
+/**
+ * US-13: the corrected products of a saved document, with the same rules as when it was checked (a name of 1-120
+ * characters, an amount with at most two decimals, a category). Null when the list or any product is not valid.
+ */
+export function parseEditedItems(raw: unknown): EditedDocumentItem[] | null {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return null;
+  }
+  const items: EditedDocumentItem[] = [];
+  for (const value of raw) {
+    const id = (value as { id?: unknown } | null)?.id;
+    const item = readItem(value);
+    if ((id !== undefined && typeof id !== "string") || !item) {
+      return null;
+    }
+    items.push({ ...(id === undefined ? {} : { id }), name: item.name, amount: item.amount, category: item.category });
+  }
+  return items;
+}
+
 export function validateScannedDocument(
   body: unknown,
   today: string,

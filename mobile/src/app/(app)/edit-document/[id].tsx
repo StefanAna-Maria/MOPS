@@ -4,12 +4,14 @@ import { router, useLocalSearchParams } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { DEFAULT_PAYMENT_METHOD, formatDisplayDate, isPaymentMethod, type ExpenseDocument } from "@ocrinvoice/shared";
 import { Card } from "@/components/card";
+import { EditProducts } from "@/components/edit-products";
 import { ExpenseFormFields } from "@/components/expense-form-fields";
 import { PrimaryButton } from "@/components/primary-button";
 import { Screen } from "@/components/screen";
 import { apiFetch } from "@/lib/api";
 import { showServerUnavailable } from "@/lib/alerts";
 import { DOCUMENT_MESSAGES, EDIT_MESSAGES, HOME_MESSAGES } from "@/lib/expense-messages";
+import { useEditedProducts } from "@/lib/use-edited-products";
 import { useExpenseForm } from "@/lib/use-expense-form";
 import { colors, spacing, typography } from "@/constants/theme";
 import { useT } from "@/i18n";
@@ -56,11 +58,15 @@ function EditForm({ document }: { document: ExpenseDocument }) {
     paymentMethod: isPaymentMethod(document.paymentMethod) ? document.paymentMethod : DEFAULT_PAYMENT_METHOD,
     note: document.note ?? "",
   });
+  // A scanned receipt or invoice also has its products to correct; a manual expense's only product follows it.
+  // Removing or adding a product moves the amount with it; nothing is saved before "Salvează modificările".
+  const products = useEditedProducts(isManual ? [] : document.lines, form.amount, form.setAmount);
+  const canSave = form.canSubmit && products.canSave;
   const [loading, setLoading] = useState(false);
   const submitting = useRef(false);
 
   async function handleSave() {
-    if (!form.canSubmit || submitting.current) {
+    if (!canSave || submitting.current) {
       return;
     }
     submitting.current = true;
@@ -75,6 +81,7 @@ function EditForm({ document }: { document: ExpenseDocument }) {
           category: form.category,
           paymentMethod: form.paymentMethod,
           note: form.note.trim(),
+          ...(products.items.length > 0 ? { items: products.toBody() } : {}),
         }),
       });
       if (response.status === 404) {
@@ -102,14 +109,22 @@ function EditForm({ document }: { document: ExpenseDocument }) {
 
   const typeLabel = t.documentTypes[document.type] ?? document.type;
   return (
-    <Screen title={EDIT_MESSAGES.title} subtitle={isManual ? typeLabel : `${typeLabel}. ${EDIT_MESSAGES.productsKept}`}>
+    <Screen title={EDIT_MESSAGES.title} subtitle={typeLabel}>
       <Card>
         <ExpenseFormFields
           form={form}
           descriptionLabel={isManual ? t.expense.descriptionLabel : EDIT_MESSAGES.merchantLabel}
         />
-        <PrimaryButton title={EDIT_MESSAGES.save} onPress={handleSave} disabled={!form.canSubmit} loading={loading} />
       </Card>
+      {products.items.length > 0 ? (
+        <EditProducts
+          products={products}
+          categories={form.categories}
+          onCategoriesChange={form.setCategories}
+          onUseItemsTotal={() => form.setAmount(products.total.itemsTotal.replace(".", ","))}
+        />
+      ) : null}
+      <PrimaryButton title={EDIT_MESSAGES.save} onPress={handleSave} disabled={!canSave} loading={loading} />
       <CancelLink />
     </Screen>
   );

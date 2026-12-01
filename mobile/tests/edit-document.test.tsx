@@ -108,11 +108,10 @@ describe("Editarea unui document (US-13)", () => {
     expect(saveButton()).toBeEnabled();
   });
 
-  it("CA-13.1: a scanned document asks for the Magazin and says its products stay as they were read", async () => {
+  it("CA-13.1: a scanned document asks for the Magazin", async () => {
     await openEditor(scanned);
 
     expect(await screen.findByLabelText("Magazin")).toHaveDisplayValue("Carrefour Express");
-    expect(screen.getByText(/Produsele rămân așa cum au fost citite/)).toBeOnTheScreen();
     expect(screen.getByLabelText("Notă (opțional)")).toHaveDisplayValue("");
     expect(screen.getByRole("radio", { name: "Card" })).toBeChecked();
   });
@@ -314,5 +313,128 @@ describe("Editarea unui document (US-13)", () => {
     await fireEvent.press(screen.getByRole("button", { name: HOME_MESSAGES.retry }));
 
     expect(await screen.findByLabelText("Pentru ce ai plătit?")).toHaveDisplayValue("Farmacia Tei");
+  });
+});
+
+describe("Editarea produselor (US-13)", () => {
+  async function openScanned(document: ExpenseDocument = scanned) {
+    await openEditor(document);
+    await screen.findByLabelText("Magazin");
+  }
+
+  it("CA-13.1: shows each product with its name, amount and category, and their sum", async () => {
+    await openScanned();
+
+    expect(screen.getByLabelText("Produsul 1")).toHaveDisplayValue("Pâine");
+    expect(screen.getByLabelText("Suma produsului 1")).toHaveDisplayValue("10,00");
+    expect(screen.getByLabelText("Produsul 2")).toHaveDisplayValue("Lapte");
+    expect(screen.getByLabelText("Suma produsului 2")).toHaveDisplayValue("16,17");
+    expect(screen.getByRole("button", { name: "Categoria produsului 1: Alimente" })).toBeOnTheScreen();
+    expect(screen.getByText("Suma produselor: 26,17 lei")).toBeOnTheScreen();
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("a manual expense has no list of products and sends none", async () => {
+    await openEditor();
+    await screen.findByLabelText("Pentru ce ai plătit?");
+    respond(200, { document: manual });
+
+    expect(screen.queryByLabelText("Produsul 1")).toBeNull();
+    await fireEvent.press(saveButton());
+
+    expect(sentBody()).not.toHaveProperty("items");
+  });
+
+  it("CA-13.1: a changed product blocks saving until the products add up to the amount", async () => {
+    await openScanned();
+
+    await fill("Suma produsului 1", "12");
+
+    expect(screen.getByText("Suma produselor: 28,17 lei")).toBeOnTheScreen();
+    expect(screen.getByText("Ca să salvezi, produsele trebuie să se adune la suma plătită.")).toBeOnTheScreen();
+    expect(saveButton()).toBeDisabled();
+
+    await fill("Sumă plătită", "28,17");
+
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("CA-13.1: Folosește suma produselor puts their sum in the amount", async () => {
+    await openScanned();
+    await fill("Suma produsului 2", "20,50");
+
+    await fireEvent.press(screen.getByRole("button", { name: "Folosește suma produselor" }));
+
+    expect(screen.getByLabelText("Sumă plătită")).toHaveDisplayValue("30,50");
+    expect(screen.queryByRole("button", { name: "Folosește suma produselor" })).toBeNull();
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it("CA-13.1: sends every product with its corrections", async () => {
+    await openScanned();
+    respond(200, { document: scanned });
+
+    await fill("Produsul 1", "  Pâine integrală ");
+    await fill("Suma produsului 1", "12,5");
+    await fireEvent.press(screen.getByRole("button", { name: "Categoria produsului 2: Alimente" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Cumpărături" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Folosește suma produselor" }));
+    await fireEvent.press(saveButton());
+
+    expect(sentBody()).toMatchObject({
+      amount: "28.67",
+      items: [
+        { id: "l1", name: "Pâine integrală", amount: "12.50", category: "GROCERIES" },
+        { id: "l2", name: "Lapte", amount: "16.17", category: "SHOPPING" },
+      ],
+    });
+    expect(router.back).toHaveBeenCalledTimes(1);
+  });
+
+  it("accepts a discount with a negative amount", async () => {
+    await openScanned();
+
+    await fill("Suma produsului 1", "-3,20");
+    await fireEvent.press(screen.getByRole("button", { name: "Folosește suma produselor" }));
+
+    expect(screen.getByLabelText("Sumă plătită")).toHaveDisplayValue("12,97");
+    expect(saveButton()).toBeEnabled();
+  });
+
+  it.each([
+    ["Produsul 1", "  ", "Scrie numele produsului."],
+    ["Suma produsului 1", "zece", "Introdu o sumă cu cel mult două zecimale."],
+    ["Suma produsului 1", "1,234", "Introdu o sumă cu cel mult două zecimale."],
+  ])("CA-13.1: %s = %j shows a message and cannot be saved", async (label, value, message) => {
+    await openScanned();
+
+    await fill(label, value);
+
+    expect(screen.getByText(message)).toBeOnTheScreen();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("does not offer a sum that is not greater than zero", async () => {
+    await openScanned();
+
+    await fill("Suma produsului 1", "-50");
+
+    expect(screen.queryByRole("button", { name: "Folosește suma produselor" })).toBeNull();
+    expect(saveButton()).toBeDisabled();
+  });
+
+  it("warns that an invoice line loses quantity, unit price and VAT when its amount changes", async () => {
+    await openScanned({
+      ...scanned,
+      type: "SCANNED_INVOICE",
+      lines: [{ ...scanned.lines[0], amount: "26.17", quantity: "1", unitPrice: "21.63", vatAmount: "4.54" }],
+    });
+    const warning = /cantitatea, prețul unitar și TVA-ul/;
+    await fill("Produsul 1", "Alt nume");
+    expect(screen.queryByText(warning)).toBeNull();
+
+    await fill("Suma produsului 1", "30");
+
+    expect(screen.getByText(warning)).toBeOnTheScreen();
   });
 });

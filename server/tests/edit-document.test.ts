@@ -356,3 +356,212 @@ describe("PATCH /api/documents/:id", () => {
     expect(await response.json()).toEqual({ code: "DOCUMENT_NOT_FOUND" });
   });
 });
+
+describe("PATCH /api/documents/:id with products", () => {
+  async function receipt() {
+    const user = await createSignedInUser();
+    const { id } = await addScannedReceipt(user.email);
+    const { lines } = await savedDocument(id);
+    const items = lines.map((line) => ({
+      id: line.id,
+      name: line.name,
+      amount: line.amount.toFixed(2),
+      category: line.category,
+    }));
+    return { ...user, id, items };
+  }
+
+  const products = async (id: string) =>
+    (await savedDocument(id)).lines.map((line) => [line.name, line.amount.toFixed(2), line.category]);
+
+  it("CA-13.1: changes the name, amount and category of each product", async () => {
+    const { cookie, id, items } = await receipt();
+
+    const response = await patch(
+      id,
+      edit({
+        amount: "37,50",
+        items: [
+          { ...items[0], name: "  Pâine integrală ", amount: "12,50" },
+          { ...items[1], name: "Detergent", amount: "25", category: "SHOPPING" },
+        ],
+      }),
+      cookie,
+    );
+
+    expect(response.status).toBe(200);
+    expect((await response.json()).document.total).toBe("37.50");
+    expect(await products(id)).toEqual([
+      ["Pâine integrală", "12.50", "GROCERIES"],
+      ["Detergent", "25.00", "SHOPPING"],
+    ]);
+  });
+
+  it("keeps each product's id and position, whatever order they are sent in", async () => {
+    const { cookie, id, items } = await receipt();
+
+    await patch(id, edit({ amount: "30", items: [{ ...items[1], name: "Lapte bio" }, items[0]] }), cookie);
+
+    const { lines } = await savedDocument(id);
+    expect(lines.map((line) => [line.id, line.position, line.name])).toEqual([
+      [items[0].id, 1, "Pâine"],
+      [items[1].id, 2, "Lapte bio"],
+    ]);
+  });
+
+  it("accepts a discount: a product with a negative amount", async () => {
+    const { cookie, id, items } = await receipt();
+
+    const response = await patch(
+      id,
+      edit({ amount: "26,80", items: [{ ...items[0], amount: "-3,20" }, { ...items[1], amount: "30" }] }),
+      cookie,
+    );
+
+    expect(response.status).toBe(200);
+  });
+
+  it("refuses products that do not add up to the total, and changes nothing", async () => {
+    const { cookie, id, items } = await receipt();
+
+    const response = await patch(id, edit({ amount: "30", items: [{ ...items[0], amount: "11" }, items[1]] }), cookie);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: "INVALID_EXPENSE", fields: ["itemsTotal"] });
+    expect(await products(id)).toEqual([
+      ["Pâine", "10.00", "GROCERIES"],
+      ["Lapte", "20.00", "GROCERIES"],
+    ]);
+    expect((await savedDocument(id)).merchant).toBe("Carrefour");
+  });
+
+  type Item = { id: string; name: string; amount: string; category: string };
+  it.each([
+    ["an empty product name", (items: Item[]) => [{ ...items[0], name: "  " }, items[1]]],
+    ["a name over 120 characters", (items: Item[]) => [{ ...items[0], name: "a".repeat(121) }, items[1]]],
+    ["an amount that is not a number", (items: Item[]) => [{ ...items[0], amount: "zece" }, items[1]]],
+    ["an amount with three decimals", (items: Item[]) => [{ ...items[0], amount: "10,001" }, items[1]]],
+    ["an unknown category", (items: Item[]) => [{ ...items[0], category: "SPAȚIU" }, items[1]]],
+    ["another user's category", (items: Item[]) => [{ ...items[0], category: "c".repeat(25) }, items[1]]],
+    ["an unknown product id", (items: Item[]) => [...items, { ...items[0], id: "nou" }]],
+    ["an invalid new product", (items: Item[]) => [...items, { id: undefined as unknown as string, name: "", amount: "1", category: "OTHER" }]],
+    ["an id that is not a text", (items: Item[]) => [items[0], { ...items[1], id: 7 as unknown as string }]],
+    ["the same product twice", (items: Item[]) => [items[0], items[0]]],
+    ["a product of another document", (items: Item[]) => [items[0], { ...items[1], id: "strain" }]],
+    ["an empty list", () => []],
+  ])("refuses %s", async (_case, change) => {
+    const { cookie, id, items } = await receipt();
+
+    const response = await patch(id, edit({ amount: "30", items: change(items) }), cookie);
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ code: "INVALID_EXPENSE", fields: ["items"] });
+    expect(await products(id)).toEqual([
+      ["Pâine", "10.00", "GROCERIES"],
+      ["Lapte", "20.00", "GROCERIES"],
+    ]);
+  });
+
+  it("an invoice line keeps its quantity, price and VAT only while its amount stays the same", async () => {
+    const { cookie, id, items } = await receipt();
+    for (const item of items) {
+      await prisma.documentLine.update({
+        where: { id: item.id },
+        data: { quantity: "2", unitPrice: "4.00", vatAmount: "2.00" },
+      });
+    }
+
+    await patch(
+      id,
+      edit({ amount: "35", items: [{ ...items[0], name: "Alt nume" }, { ...items[1], amount: "25" }] }),
+      cookie,
+    );
+
+    const [kept, changed] = (await savedDocument(id)).lines;
+    expect(kept.unitPrice?.toFixed(2)).toBe("4.00");
+    expect(kept.vatAmount?.toFixed(2)).toBe("2.00");
+    expect([changed.quantity, changed.unitPrice, changed.vatAmount]).toEqual([null, null, null]);
+  });
+
+  it("CA-13.1: removes the products left out of the list", async () => {
+    const { cookie, id, items } = await receipt();
+
+    const response = await patch(id, edit({ amount: "20", items: [items[1]] }), cookie);
+
+    expect(response.status).toBe(200);
+    const { lines } = await savedDocument(id);
+    expect(lines.map((line) => [line.id, line.position, line.name])).toEqual([[items[1].id, 1, "Lapte"]]);
+    expect(await prisma.documentLine.count({ where: { id: items[0].id } })).toBe(0);
+  });
+
+  it("CA-13.1: adds new products after the ones kept", async () => {
+    const { cookie, id, items } = await receipt();
+    const added = [
+      { name: "Ouă", amount: "12,40", category: "GROCERIES" },
+      { name: "Reducere", amount: "-2,40", category: "OTHER" },
+    ];
+
+    const response = await patch(id, edit({ amount: "40", items: [...items, ...added] }), cookie);
+
+    expect(response.status).toBe(200);
+    const { lines } = await savedDocument(id);
+    expect(lines.map((line) => [line.position, line.name, line.amount.toFixed(2)])).toEqual([
+      [1, "Pâine", "10.00"],
+      [2, "Lapte", "20.00"],
+      [3, "Ouă", "12.40"],
+      [4, "Reducere", "-2.40"],
+    ]);
+    expect(lines[2].unitPrice).toBeNull();
+  });
+
+  it("removes and adds in the same edit", async () => {
+    const { cookie, id, items } = await receipt();
+
+    await patch(
+      id,
+      edit({ amount: "25", items: [items[1], { name: "Unt", amount: "5", category: "GROCERIES" }] }),
+      cookie,
+    );
+
+    expect(await products(id)).toEqual([
+      ["Lapte", "20.00", "GROCERIES"],
+      ["Unt", "5.00", "GROCERIES"],
+    ]);
+  });
+
+  it("refuses removed or added products that do not add up to the total, and removes nothing", async () => {
+    const { cookie, id, items } = await receipt();
+
+    const removed = await patch(id, edit({ amount: "30", items: [items[0]] }), cookie);
+    const added = await patch(
+      id,
+      edit({ amount: "30", items: [...items, { name: "Unt", amount: "5", category: "GROCERIES" }] }),
+      cookie,
+    );
+
+    for (const response of [removed, added]) {
+      expect(await response.json()).toEqual({ code: "INVALID_EXPENSE", fields: ["itemsTotal"] });
+    }
+    expect(await products(id)).toHaveLength(2);
+  });
+
+  it("another user cannot remove products", async () => {
+    const owner = await receipt();
+    const other = await createSignedInUser();
+
+    const response = await patch(owner.id, edit({ amount: "20", items: [owner.items[1]] }), other.cookie);
+
+    expect(response.status).toBe(404);
+    expect(await products(owner.id)).toHaveLength(2);
+  });
+
+  it("a manual expense ignores a list of products: its only product follows the expense", async () => {
+    const { cookie } = await createSignedInUser();
+    const { id } = await addExpense(cookie);
+
+    const response = await patch(id, edit({ merchant: "Piață", items: [] }), cookie);
+
+    expect(response.status).toBe(200);
+    expect(await products(id)).toEqual([["Piață", "25.40", "GROCERIES"]]);
+  });
+});
