@@ -12,6 +12,7 @@ import { AppLoader } from "@/components/app-loader";
 import { authClient } from "@/lib/auth-client";
 import { ProfileProvider, useProfile } from "@/lib/profile-context";
 import { hasSignedOutThisSession } from "@/lib/sign-out";
+import { isNavigatorReady } from "@/lib/navigator-ready";
 import { colors, spacing, typography } from "@/constants/theme";
 import { loadLanguageSetting, useT } from "@/i18n";
 
@@ -69,7 +70,13 @@ function RootNavigator() {
   const [hasStarted, setHasStarted] = useState(false);
 
   const isSignedIn = !!session;
-  const isReady = !isPending && (!isSignedIn || !!profile || hasError);
+  const isReady = isNavigatorReady({
+    isPending,
+    hasStarted,
+    isSignedIn,
+    hasProfile: !!profile,
+    hasProfileError: hasError,
+  });
 
   if (!hasStarted && isReady && minimumElapsed) {
     setHasStarted(true);
