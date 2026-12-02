@@ -235,6 +235,12 @@ export const ro = {
       INVOICES: "Nu ai facturi în luna aceasta",
       MANUAL: "Nu ai cheltuieli manuale în luna aceasta",
     } as Record<string, string>,
+    emptyPastByFilter: {
+      ALL: "Nu ai cheltuieli în această lună",
+      RECEIPTS: "Nu ai bonuri în această lună",
+      INVOICES: "Nu ai facturi în această lună",
+      MANUAL: "Nu ai cheltuieli manuale în această lună",
+    } as Record<string, string>,
     loadError: "Nu am putut încărca datele.",
     recordCount: (count: number) => {
       if (count === 1) {
@@ -255,14 +261,16 @@ export const ro = {
     thisMonth: "Luna aceasta",
     noStatsTitle: (month: string) => `Încă nu există statistici pentru ${month}`,
     noStatsSubtitle: "Nu ai încă bonuri, facturi sau cheltuieli manuale înregistrate luna aceasta.",
-    showCategories: "Vezi pe categorii",
-    hideCategories: "Ascunde categoriile",
+    noStatsPastSubtitle: "Nu ai bonuri, facturi sau cheltuieli manuale înregistrate în această lună.",
+    showCategories: "Comparație cu luna trecută",
+    hideCategories: "Ascunde comparația",
     currentMonthCategories: (month: string) => `Luna curentă · ${month}`,
+    selectedMonthCategories: (month: string) => `Luna selectată · ${month}`,
     previousMonthCategories: (month: string) => `Luna anterioară · ${month}`,
     statExpenses: "Cheltuieli",
     statCategories: "Categorii",
     statTopCategory: "Top categorie",
-    openFullStatistics: "Statistici pe categorii",
+    openFullStatistics: "Statistici detaliate",
   },
   // US-16: the month's expenses by category.
   statistics: {
@@ -275,7 +283,15 @@ export const ro = {
     totalMonth: (month: string) => `Total ${month}`,
     emptyTitle: (month: string) => `Nu ai cheltuieli în ${month}`,
     emptySubtitle: "Nu ai încă bonuri, facturi sau cheltuieli manuale înregistrate luna aceasta.",
+    emptyPastSubtitle: "Nu ai bonuri, facturi sau cheltuieli manuale înregistrate în această lună.",
     addExpense: "Adaugă o cheltuială",
+    chooseMonth: "Alege luna",
+    selectMonthLabel: (month: string) => `Selectează luna, curent ${month}`,
+    previousMonth: "Luna anterioară",
+    nextMonth: "Luna următoare",
+    previousYear: "Anul anterior",
+    nextYear: "Anul următor",
+    backToCurrentMonth: "Revino la luna curentă",
   },
   filters: {
     ALL: "Toate",

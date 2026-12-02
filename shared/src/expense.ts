@@ -282,6 +282,25 @@ export function validateManualExpense(body: unknown, today: string): ManualExpen
   };
 }
 
+/** True when `value` is a calendar month formatted as "YYYY-MM" (e.g. "2026-11"). */
+export function isYearMonth(value: unknown): value is string {
+  return typeof value === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+}
+
+/** True when `yearMonth` ("2026-12") is strictly after the month of `todayOrMonth` ("2026-11" or "2026-11-14"). */
+export function isFutureMonth(yearMonth: string, todayOrMonth: string): boolean {
+  return yearMonth > todayOrMonth.slice(0, 7);
+}
+
+/** Shifts a "YYYY-MM" string by `deltaMonths` (positive or negative), wrapping years cleanly. */
+export function shiftYearMonth(yearMonth: string, deltaMonths: number): string {
+  const [year, month] = yearMonth.split("-").map(Number);
+  const total = year * 12 + (month - 1) + deltaMonths;
+  const nextYear = Math.floor(total / 12);
+  const nextMonth = (((total % 12) + 12) % 12) + 1;
+  return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}`;
+}
+
 /** The month containing `isoDate`: its first day and the first day of the next month (exclusive). */
 export function monthBounds(isoDate: string): { start: string; end: string } {
   const [year, month] = isoDate.split("-").map(Number);

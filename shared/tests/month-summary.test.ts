@@ -4,9 +4,12 @@ import {
   centsToAmount,
   computeCategoryShares,
   formatVariationPercent,
+  isFutureMonth,
+  isYearMonth,
   monthNameRo,
   monthVariationPercent,
   previousMonthBounds,
+  shiftYearMonth,
 } from "../src/index.js";
 
 describe("US-05 — helperi pentru totalul lunii și variație", () => {
@@ -124,6 +127,34 @@ describe("US-05 — helperi pentru totalul lunii și variație", () => {
       const shares = computeCategoryShares([7000, 2000, 1000]);
       expect(shares).toEqual([70, 20, 10]);
       expect(shares.reduce((a, b) => a + b, 0)).toBe(100);
+    });
+  });
+
+  describe("month selection helpers", () => {
+    it("validates YYYY-MM strings", () => {
+      expect(isYearMonth("2026-01")).toBe(true);
+      expect(isYearMonth("2026-12")).toBe(true);
+      expect(isYearMonth("2026-00")).toBe(false);
+      expect(isYearMonth("2026-13")).toBe(false);
+      expect(isYearMonth("2026-1")).toBe(false);
+      expect(isYearMonth("2026-11-14")).toBe(false);
+      expect(isYearMonth("")).toBe(false);
+      expect(isYearMonth(null)).toBe(false);
+    });
+
+    it("detects future months compared to current month or full ISO date", () => {
+      expect(isFutureMonth("2026-12", "2026-11-14")).toBe(true);
+      expect(isFutureMonth("2027-01", "2026-12")).toBe(true);
+      expect(isFutureMonth("2026-11", "2026-11-14")).toBe(false);
+      expect(isFutureMonth("2026-10", "2026-11")).toBe(false);
+      expect(isFutureMonth("2025-12", "2026-01")).toBe(false);
+    });
+
+    it("shifts months backward and forward across year boundaries", () => {
+      expect(shiftYearMonth("2026-11", -1)).toBe("2026-10");
+      expect(shiftYearMonth("2026-01", -1)).toBe("2025-12");
+      expect(shiftYearMonth("2026-12", 1)).toBe("2027-01");
+      expect(shiftYearMonth("2026-06", -12)).toBe("2025-06");
     });
   });
 });

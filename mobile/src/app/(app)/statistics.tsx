@@ -1,16 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, Easing, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import {
   amountToCents,
   computeCategoryShares,
+  isFutureMonth,
+  isYearMonth,
   type CategoryBreakdownItem,
   type ExpenseDocument,
 } from "@ocrinvoice/shared";
+import { MonthSelector } from "@/components/month-selector";
 import { PrimaryButton } from "@/components/primary-button";
 import { categoryVisual } from "@/lib/category-visuals";
+import { localTodayIso } from "@/lib/dates";
 import { categoryLabel, formatLei } from "@/lib/expense-list";
 import { formatDate, monthName, useT } from "@/i18n";
 import { HOME_MESSAGES, STATISTICS_MESSAGES } from "@/lib/expense-messages";
@@ -60,9 +64,19 @@ function documentsForCategory(documents: ExpenseDocument[], categoryId: string):
 export default function StatisticsScreen() {
   const t = useT();
   const { activeContext, company } = useProfile();
-  const { state, retry } = useMonthDocuments(activeContext, "ALL");
+  const params = useLocalSearchParams<{ month?: string }>();
+  const currentMonth = localTodayIso().slice(0, 7);
+  const initialMonth =
+    typeof params.month === "string" &&
+    isYearMonth(params.month) &&
+    !isFutureMonth(params.month, currentMonth) &&
+    params.month !== currentMonth
+      ? params.month
+      : null;
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(initialMonth);
+  const requestedMonth = selectedMonth && selectedMonth !== currentMonth ? selectedMonth : undefined;
+  const { state, retry } = useMonthDocuments(activeContext, "ALL", requestedMonth);
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
-  const [period, setPeriod] = useState<"current" | "previous">("current");
 
   const barProgress = useRef(new Animated.Value(IS_TEST ? 1 : 0)).current;
   const glowPulse = useRef(new Animated.Value(0)).current;
@@ -70,10 +84,10 @@ export default function StatisticsScreen() {
   const profileLabel = activeContext === "company" && company ? company.name : t.profile.personal;
   const summary = state.status === "ok" ? state.summary : null;
   const documents = state.status === "ok" ? state.documents : [];
-  const hasPrevious = (summary?.previousByCategory?.length ?? 0) > 0;
-  const activePeriod = period === "previous" && hasPrevious ? "previous" : "current";
+  const displayedMonth = selectedMonth ?? summary?.month ?? currentMonth;
+  const isCurrentMonth = displayedMonth === currentMonth;
   const dataKey = summary
-    ? `${activeContext}:${activePeriod}:${summary.month}:${summary.total}:${summary.byCategory.length}`
+    ? `${activeContext}:${summary.month}:${summary.total}:${summary.byCategory.length}`
     : "none";
 
   useEffect(() => {
@@ -120,19 +134,13 @@ export default function StatisticsScreen() {
     return () => anim.stop();
   }, [dataKey, summary, barProgress]);
 
-  const currentMonthLabel = summary ? monthName(summary.month) : "";
-  const previousMonthLabel = summary ? monthName(summary.previousMonth) : "";
-  const isPrevious = activePeriod === "previous";
-  const monthLabel = isPrevious ? previousMonthLabel : currentMonthLabel;
-  const totalCents = summary
-    ? amountToCents(isPrevious ? (summary.previousTotal ?? "0.00") : summary.total)
-    : 0;
+  const displayedYear = displayedMonth.slice(0, 4);
+  const currentYear = currentMonth.slice(0, 4);
+  const baseMonthName = monthName(displayedMonth);
+  const monthLabel = displayedYear === currentYear ? baseMonthName : `${baseMonthName} ${displayedYear}`;
+  const totalCents = summary ? amountToCents(summary.total) : 0;
 
-  const sourceCategories = summary
-    ? isPrevious
-      ? (summary.previousByCategory ?? [])
-      : summary.byCategory
-    : [];
+  const sourceCategories = summary ? summary.byCategory : [];
 
   const rawCategories =
     summary && totalCents > 0
@@ -161,6 +169,13 @@ export default function StatisticsScreen() {
     setSelectedCategory((prev) => (prev === id ? null : id));
   }
 
+  function handleSelectMonth(nextMonth: string) {
+    if (isFutureMonth(nextMonth, currentMonth)) {
+      return;
+    }
+    setSelectedMonth(nextMonth === currentMonth ? null : nextMonth);
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
       <View style={styles.header}>
@@ -186,6 +201,10 @@ export default function StatisticsScreen() {
         </View>
       </View>
 
+      <View style={styles.monthBarContainer}>
+        <MonthSelector value={displayedMonth} maxMonth={currentMonth} onChange={handleSelectMonth} />
+      </View>
+
       {state.status === "loading" ? (
         <View style={styles.centerState}>
           <ActivityIndicator color={colors.primary} accessibilityLabel={t.common.loading} />
@@ -202,7 +221,9 @@ export default function StatisticsScreen() {
               <Ionicons name="pie-chart-outline" size={30} color={colors.primary} />
             </View>
             <Text style={styles.emptyTitle}>{STATISTICS_MESSAGES.emptyTitle(monthLabel)}</Text>
-            <Text style={styles.emptySubtitle}>{STATISTICS_MESSAGES.emptySubtitle}</Text>
+            <Text style={styles.emptySubtitle}>
+              {isCurrentMonth ? STATISTICS_MESSAGES.emptySubtitle : STATISTICS_MESSAGES.emptyPastSubtitle}
+            </Text>
             <View style={styles.emptyAction}>
               <PrimaryButton
                 title={STATISTICS_MESSAGES.addExpense}
@@ -213,30 +234,6 @@ export default function StatisticsScreen() {
         </ScrollView>
       ) : (
         <ScrollView contentContainerStyle={styles.content}>
-          {hasPrevious && (
-            <View style={styles.periodSwitcher} accessibilityRole="tablist" testID="statistics-period-switcher">
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: !isPrevious }}
-                onPress={() => setPeriod("current")}
-                style={[styles.periodTab, !isPrevious && styles.periodTabActive]}
-              >
-                <Text style={[styles.periodTabText, !isPrevious && styles.periodTabTextActive]}>
-                  {currentMonthLabel.charAt(0).toUpperCase() + currentMonthLabel.slice(1)}
-                </Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="tab"
-                accessibilityState={{ selected: isPrevious }}
-                onPress={() => setPeriod("previous")}
-                style={[styles.periodTab, isPrevious && styles.periodTabActive]}
-              >
-                <Text style={[styles.periodTabText, isPrevious && styles.periodTabTextActive]}>
-                  {previousMonthLabel.charAt(0).toUpperCase() + previousMonthLabel.slice(1)}
-                </Text>
-              </Pressable>
-            </View>
-          )}
 
           <View style={styles.heroCard} testID="statistics-hero-card">
             <Animated.View
@@ -339,7 +336,7 @@ export default function StatisticsScreen() {
                 inputRange: [0, 1],
                 outputRange: ["0%", `${Math.max(item.share, 3)}%`],
               });
-              const relatedDocs = isSelected && !isPrevious ? documentsForCategory(documents, item.category) : [];
+              const relatedDocs = isSelected ? documentsForCategory(documents, item.category) : [];
 
               return (
                 <Pressable
@@ -488,35 +485,17 @@ const styles = StyleSheet.create({
     color: colors.textSecondary,
     textAlign: "center",
   },
+  monthBarContainer: {
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
+    backgroundColor: colors.background,
+  },
   content: {
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
     paddingBottom: spacing.xxl,
     gap: spacing.lg,
-  },
-  periodSwitcher: {
-    flexDirection: "row",
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.full,
-    padding: 4,
-    gap: 4,
-  },
-  periodTab: {
-    flex: 1,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.full,
-    alignItems: "center",
-  },
-  periodTabActive: {
-    backgroundColor: colors.primary,
-  },
-  periodTabText: {
-    ...typography.label,
-    color: colors.textSecondary,
-  },
-  periodTabTextActive: {
-    color: colors.white,
   },
   heroCard: {
     backgroundColor: colors.primary,
@@ -833,7 +812,7 @@ const styles = StyleSheet.create({
     padding: spacing.xl,
     alignItems: "center",
     gap: spacing.md,
-    marginTop: spacing.xl,
+    marginTop: spacing.md,
   },
   emptyIconCircle: {
     width: 60,

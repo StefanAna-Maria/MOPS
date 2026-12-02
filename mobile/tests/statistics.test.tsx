@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import type { ExpenseDocument, MonthSummary } from "@ocrinvoice/shared";
 import StatisticsScreen from "@/app/(app)/statistics";
 import { apiFetch } from "@/lib/api";
@@ -19,6 +19,7 @@ jest.mock("@/lib/profile-context", () => ({
 }));
 
 const apiFetchMock = apiFetch as unknown as jest.Mock;
+const useLocalSearchParamsMock = useLocalSearchParams as unknown as jest.Mock;
 
 function doc(
   id: string,
@@ -45,17 +46,30 @@ function doc(
   };
 }
 
-function respondWith(documents: ExpenseDocument[], summary: MonthSummary) {
-  apiFetchMock.mockResolvedValue({
+function makeResponse(documents: ExpenseDocument[], summary: MonthSummary) {
+  return {
     ok: true,
     status: 200,
     json: async () => ({ month: summary.month, documents, summary }),
-  });
+  };
+}
+
+function respondWith(documents: ExpenseDocument[], summary: MonthSummary) {
+  apiFetchMock.mockResolvedValue(makeResponse(documents, summary));
 }
 
 beforeEach(() => {
   jest.clearAllMocks();
+  useLocalSearchParamsMock.mockReturnValue({});
+  jest.useFakeTimers({
+    now: new Date(2026, 10, 14, 12, 0),
+    doNotFake: ["nextTick", "setImmediate", "queueMicrotask"],
+  });
   mockProfile.activeContext = "personal";
+});
+
+afterEach(() => {
+  jest.useRealTimers();
 });
 
 describe("Statistici — cheltuielile pe categorii în luna curentă (US-16)", () => {
@@ -104,7 +118,7 @@ describe("Statistici — cheltuielile pe categorii în luna curentă (US-16)", (
 
   it("highlights a category on tap, drills down into its expenses (including receipt lines), and opens document detail", async () => {
     const beautyId = "cmbeauty12345678901234567";
-    const summary: MonthSummary = {
+    const novSummary: MonthSummary = {
       month: "2026-11",
       total: "100.00",
       count: 1,
@@ -119,15 +133,32 @@ describe("Statistici — cheltuielile pe categorii în luna curentă (US-16)", (
         { category: "HEALTH", categoryName: "Sănătate", total: "200.00", percent: 100, count: 1 },
       ],
     };
-    respondWith(
-      [
-        doc("scan-1", "DM", "2026-11-14", "100.00", "GROCERIES", [
-          { id: "l1", position: 1, name: "Apă", amount: "70.00", category: "GROCERIES" },
-          { id: "l2", position: 2, name: "Cremă față", amount: "30.00", category: beautyId },
-        ]),
+    const octSummary: MonthSummary = {
+      month: "2026-10",
+      total: "200.00",
+      count: 1,
+      previousMonth: "2026-09",
+      previousTotal: null,
+      variationPercent: null,
+      byCategory: [
+        { category: "HEALTH", categoryName: "Sănătate", total: "200.00", percent: 100, count: 1 },
       ],
-      summary,
-    );
+      previousByCategory: [],
+    };
+    apiFetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("month=2026-10")) {
+        return makeResponse([doc("oct-1", "Catena", "2026-10-12", "200.00", "HEALTH")], octSummary);
+      }
+      return makeResponse(
+        [
+          doc("scan-1", "DM", "2026-11-14", "100.00", "GROCERIES", [
+            { id: "l1", position: 1, name: "Apă", amount: "70.00", category: "GROCERIES" },
+            { id: "l2", position: 2, name: "Cremă față", amount: "30.00", category: beautyId },
+          ]),
+        ],
+        novSummary,
+      );
+    });
 
     await render(<StatisticsScreen />);
     await fireEvent.press(await screen.findByTestId(`category-row-${beautyId}`));
@@ -139,10 +170,84 @@ describe("Statistici — cheltuielile pe categorii în luna curentă (US-16)", (
     await fireEvent.press(screen.getByText("DM"));
     expect(router.push).toHaveBeenCalledWith({ pathname: "/document/[id]", params: { id: "scan-1" } });
 
-    // Switch to previous month's category breakdown.
-    await fireEvent.press(screen.getByRole("tab", { name: "Octombrie" }));
-    expect(screen.getByText("Cheltuieli în octombrie")).toBeOnTheScreen();
+    // Switch to previous month using the month selector arrow and drill down into its expenses too.
+    await fireEvent.press(screen.getByTestId("month-selector-prev"));
+    expect(apiFetchMock).toHaveBeenCalledWith("/api/documents?context=personal&type=ALL&month=2026-10");
+    expect(await screen.findByText("Cheltuieli în octombrie")).toBeOnTheScreen();
     expect(screen.getByTestId("category-row-HEALTH")).toHaveTextContent(/Sănătate.*200,00 lei100%/);
+
+    await fireEvent.press(screen.getByTestId("category-row-HEALTH"));
+    expect(screen.getByTestId("category-drilldown-HEALTH")).toHaveTextContent(/Catena.*200,00 lei/);
+  });
+
+  it("allows selecting any past month or year from the picker while disabling future months and future years", async () => {
+    const emptyNov: MonthSummary = {
+      month: "2026-11",
+      total: "0.00",
+      count: 0,
+      previousMonth: "2026-10",
+      previousTotal: null,
+      variationPercent: null,
+      byCategory: [],
+      previousByCategory: [],
+    };
+    const march2025: MonthSummary = {
+      month: "2025-03",
+      total: "450.00",
+      count: 1,
+      previousMonth: "2025-02",
+      previousTotal: null,
+      variationPercent: null,
+      byCategory: [
+        { category: "TRANSPORT", categoryName: "Transport", total: "450.00", percent: 100, count: 1 },
+      ],
+      previousByCategory: [],
+    };
+    apiFetchMock.mockImplementation(async (url: string) => {
+      if (url.includes("month=2025-03")) {
+        return makeResponse([doc("m1", "Rompetrol", "2025-03-08", "450.00", "TRANSPORT")], march2025);
+      }
+      return makeResponse([], emptyNov);
+    });
+
+    await render(<StatisticsScreen />);
+
+    // Even when the current month is empty, the month selector is shown and blocks going into the future.
+    expect(await screen.findByTestId("statistics-empty-card")).toBeOnTheScreen();
+    expect(screen.getByTestId("month-selector-trigger")).toHaveTextContent(/Noiembrie 2026/);
+    expect(screen.getByTestId("month-selector-next")).toBeDisabled();
+
+    // Open the month picker bottom sheet.
+    await fireEvent.press(screen.getByTestId("month-selector-trigger"));
+    expect(screen.getByTestId("month-picker-year")).toHaveTextContent("2026");
+    expect(screen.getByTestId("month-picker-next-year")).toBeDisabled();
+    // December 2026 is a future month (today is Nov 2026) and must be disabled.
+    expect(screen.getByTestId("month-option-2026-12")).toBeDisabled();
+    expect(screen.getByTestId("month-option-2026-11")).toBeEnabled();
+    expect(screen.getByTestId("month-option-2026-01")).toBeEnabled();
+
+    // Pressing disabled future month does not fetch anything.
+    const callsBefore = apiFetchMock.mock.calls.length;
+    await fireEvent.press(screen.getByTestId("month-option-2026-12"));
+    expect(apiFetchMock.mock.calls.length).toBe(callsBefore);
+
+    // Go back one year to 2025: all 12 months are enabled, and pick March 2025.
+    await fireEvent.press(screen.getByTestId("month-picker-prev-year"));
+    expect(screen.getByTestId("month-picker-year")).toHaveTextContent("2025");
+    expect(screen.getByTestId("month-option-2025-12")).toBeEnabled();
+
+    await fireEvent.press(screen.getByTestId("month-option-2025-03"));
+    expect(apiFetchMock).toHaveBeenCalledWith("/api/documents?context=personal&type=ALL&month=2025-03");
+    expect(await screen.findByText("Cheltuieli în martie 2025")).toBeOnTheScreen();
+    expect(screen.getByTestId("statistics-month-total")).toHaveTextContent("450,00 lei");
+    expect(screen.getByTestId("statistics-total-footer")).toHaveTextContent(/Total martie 2025100%450,00 lei/);
+    expect(screen.getByTestId("month-selector-next")).toBeEnabled();
+
+    // Jump straight back to the current month from the picker.
+    await fireEvent.press(screen.getByTestId("month-selector-trigger"));
+    await fireEvent.press(screen.getByTestId("month-picker-current"));
+    expect(await screen.findByText("Nu ai cheltuieli în noiembrie")).toBeOnTheScreen();
+    expect(screen.getByTestId("month-selector-next")).toBeDisabled();
   });
 
   it("shows an inviting empty state card when there are no expenses in the current month", async () => {
@@ -176,5 +281,23 @@ describe("Statistici — cheltuielile pe categorii în luna curentă (US-16)", (
     expect(await screen.findByText(HOME_MESSAGES.loadError)).toBeOnTheScreen();
     expect(screen.getByText("Exemplu SRL")).toBeOnTheScreen();
   });
-});
 
+  it("opens directly on a past month passed from Home and ignores future months in route params", async () => {
+    useLocalSearchParamsMock.mockReturnValue({ month: "2025-03" });
+    respondWith([doc("m1", "Rompetrol", "2025-03-08", "300.00", "TRANSPORT")], {
+      month: "2025-03",
+      total: "300.00",
+      count: 1,
+      previousMonth: "2025-02",
+      previousTotal: null,
+      variationPercent: null,
+      byCategory: [{ category: "TRANSPORT", categoryName: "Transport", total: "300.00", percent: 100, count: 1 }],
+      previousByCategory: [],
+    });
+
+    await render(<StatisticsScreen />);
+
+    expect(apiFetchMock).toHaveBeenCalledWith("/api/documents?context=personal&type=ALL&month=2025-03");
+    expect(await screen.findByText("Cheltuieli în martie 2025")).toBeOnTheScreen();
+  });
+});

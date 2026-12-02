@@ -12,7 +12,9 @@ import {
   DEFAULT_TIME_ZONE,
   DOCUMENT_FILTER_TYPES,
   isDocumentFilter,
+  isFutureMonth,
   isValidTimeZone,
+  isYearMonth,
   monthBounds,
   monthVariationPercent,
   previousMonthBounds,
@@ -198,8 +200,14 @@ documents.get("/", async (c) => {
   }
   const types = DOCUMENT_FILTER_TYPES[filter];
   const today = todayInTimeZone(requestTimeZone(c.req.header("X-Time-Zone")));
-  const { start, end } = monthBounds(today);
-  const prev = previousMonthBounds(today);
+  const currentMonth = today.slice(0, 7);
+  const requestedMonth = c.req.query("month");
+  if (requestedMonth !== undefined && (!isYearMonth(requestedMonth) || isFutureMonth(requestedMonth, currentMonth))) {
+    return c.json({ code: "INVALID_MONTH" }, 400);
+  }
+  const targetMonth = requestedMonth ?? currentMonth;
+  const { start, end } = monthBounds(targetMonth);
+  const prev = previousMonthBounds(targetMonth);
   const currentMonthWhere = {
     userId: user.id,
     companyId: context.companyId,

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
-import { amountToCents, previousMonthBounds } from "@ocrinvoice/shared";
+import { amountToCents, previousMonthBounds, shiftYearMonth } from "@ocrinvoice/shared";
 import { prisma } from "../src/lib/prisma.js";
 import { createSignedInUser, get, resetDatabase, send } from "./helpers.js";
 
@@ -224,6 +224,40 @@ describe("US-05 — GET /api/documents summary (totalul lunii și variația)", (
     expect(sumCents).toBe(amountToCents(summary.total));
     // Ordered descending: 33.34 first.
     expect(summary.byCategory[0].category).toBe("HEALTH");
+  });
+
+  it("loads documents and summary for any past month via ?month=YYYY-MM and rejects future or invalid months", async () => {
+    const { email, cookie } = await createSignedInUser();
+    const currentMonth = todayIso().slice(0, 7);
+    const twoMonthsAgo = shiftYearMonth(currentMonth, -2);
+    const threeMonthsAgo = shiftYearMonth(currentMonth, -3);
+    const nextMonth = shiftYearMonth(currentMonth, 1);
+
+    await addDoc(email, { total: "80.00", date: `${threeMonthsAgo}-10`, category: "TRANSPORT" });
+    await addDoc(email, { total: "120.00", date: `${twoMonthsAgo}-15`, category: "HEALTH", merchant: "Farmacie" });
+    await addDoc(email, { total: "50.00", category: "GROCERIES", merchant: "Mega Image" });
+
+    const pastResponse = await get(`/api/documents?context=personal&month=${twoMonthsAgo}`, { cookie });
+    const pastBody = await pastResponse.json();
+    expect(pastResponse.status).toBe(200);
+    expect(pastBody.month).toBe(twoMonthsAgo);
+    expect(pastBody.documents.map((d: { merchant: string }) => d.merchant)).toEqual(["Farmacie"]);
+    expect(pastBody.summary).toMatchObject({
+      month: twoMonthsAgo,
+      total: "120.00",
+      count: 1,
+      previousMonth: threeMonthsAgo,
+      previousTotal: "80.00",
+      variationPercent: 50,
+    });
+
+    const futureResponse = await get(`/api/documents?context=personal&month=${nextMonth}`, { cookie });
+    expect(futureResponse.status).toBe(400);
+    expect(await futureResponse.json()).toEqual({ code: "INVALID_MONTH" });
+
+    const invalidResponse = await get("/api/documents?context=personal&month=2026-13", { cookie });
+    expect(invalidResponse.status).toBe(400);
+    expect(await invalidResponse.json()).toEqual({ code: "INVALID_MONTH" });
   });
 });
 
