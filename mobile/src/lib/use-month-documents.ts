@@ -76,12 +76,16 @@ function fallbackSummary(month: string, documents: ExpenseDocument[]): MonthSumm
 }
 
 /**
- * The current month's documents and monthly summary of one profile (GET /api/documents?context=…&type=…). Reloads
- * every time the screen comes into focus and whenever the profile or the filter (US-15) changes; the personal and
- * company lists are never mixed.
+ * One month's documents and monthly summary of one profile (GET /api/documents?context=…&type=…&month=…).
+ * When `month` is omitted, loads the current month. Reloads every time the screen comes into focus and whenever
+ * the profile, filter (US-15), or selected month changes; the personal and company lists are never mixed.
  */
-export function useMonthDocuments(context: DocumentContext, filter: DocumentFilter = "ALL") {
-  const key = `${context}:${filter}`;
+export function useMonthDocuments(
+  context: DocumentContext,
+  filter: DocumentFilter = "ALL",
+  month?: string,
+) {
+  const key = `${context}:${filter}:${month ?? ""}`;
   const [loaded, setLoaded] = useState<LoadedState>({ key, state: { status: "loading" } });
   const latestRequest = useRef(0);
 
@@ -89,29 +93,30 @@ export function useMonthDocuments(context: DocumentContext, filter: DocumentFilt
     const request = ++latestRequest.current;
     let next: MonthDocumentsState;
     try {
-      const response = await apiFetch(`/api/documents?context=${context}&type=${filter}`);
+      const monthParam = month ? `&month=${encodeURIComponent(month)}` : "";
+      const response = await apiFetch(`/api/documents?context=${context}&type=${filter}${monthParam}`);
       if (!response.ok) {
         throw new Error(`HTTP ${response.status}`);
       }
       const data: DocumentsResponse = await response.json();
-      const month = data.month ?? localTodayIso().slice(0, 7);
+      const resolvedMonth = data.month ?? month ?? localTodayIso().slice(0, 7);
       const summary = data.summary
         ? { ...data.summary, previousByCategory: data.summary.previousByCategory ?? [] }
-        : fallbackSummary(month, data.documents);
+        : fallbackSummary(resolvedMonth, data.documents);
       next = { status: "ok", documents: data.documents, summary };
     } catch {
       next = { status: "error" };
     }
-    // Only the newest request may update the screen (e.g. after switching profiles or filters quickly).
+    // Only the newest request may update the screen (e.g. after switching profiles, filters, or months quickly).
     if (request === latestRequest.current) {
-      setLoaded({ key: `${context}:${filter}`, state: next });
+      setLoaded({ key: `${context}:${filter}:${month ?? ""}`, state: next });
     }
-  }, [context, filter]);
+  }, [context, filter, month]);
 
   const retry = useCallback(() => {
-    setLoaded({ key: `${context}:${filter}`, state: { status: "loading" } });
+    setLoaded({ key: `${context}:${filter}:${month ?? ""}`, state: { status: "loading" } });
     return load();
-  }, [context, filter, load]);
+  }, [context, filter, month, load]);
 
   useFocusEffect(
     useCallback(() => {
@@ -119,7 +124,7 @@ export function useMonthDocuments(context: DocumentContext, filter: DocumentFilt
     }, [load]),
   );
 
-  // Right after switching profiles or filters, show loading instead of the previous list.
+  // Right after switching profiles, filters, or months, show loading instead of the previous list.
   const state: MonthDocumentsState = loaded.key === key ? loaded.state : { status: "loading" };
   return { state, retry };
 }

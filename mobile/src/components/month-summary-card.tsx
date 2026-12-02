@@ -8,6 +8,7 @@ import {
   type CategoryBreakdownItem,
   type MonthSummary,
 } from "@ocrinvoice/shared";
+import { MonthSelector } from "@/components/month-selector";
 import { categoryVisual } from "@/lib/category-visuals";
 import { categoryLabel, formatLei } from "@/lib/expense-list";
 import { SUMMARY_MESSAGES } from "@/lib/expense-messages";
@@ -44,15 +45,25 @@ type MonthSummaryCardProps = {
   summary: MonthSummary | null;
   loading?: boolean;
   onOpenStatistics?: () => void;
+  selectedMonth?: string;
+  maxMonth?: string;
+  onSelectMonth?: (month: string) => void;
 };
 
 /**
  * US-05: Vibrant teal monthly spending card on Acasă showing "Cheltuit în {lună}", exact total to the ban,
  * red/green variation vs. previous month (hidden when there is no previous month), animated comparison bars,
  * interactive category chart, and expandable current + previous month category breakdown. When there are no
- * expenses yet in the current month, hides the statistics and displays a clean empty-statistics message instead.
+ * expenses yet in the selected month, hides the statistics and displays a clean empty-statistics message instead.
  */
-export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }: MonthSummaryCardProps) {
+export function MonthSummaryCard({
+  summary,
+  loading = false,
+  onOpenStatistics,
+  selectedMonth,
+  maxMonth,
+  onSelectMonth,
+}: MonthSummaryCardProps) {
   // Re-render in the new language when it changes (CA-17.2): the texts come from SUMMARY_MESSAGES.
   useT();
   const [expanded, setExpanded] = useState(false);
@@ -176,6 +187,11 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
     return () => anim.stop();
   }, [expanded, breakdownProgress]);
 
+  const monthSelector =
+    selectedMonth && maxMonth && onSelectMonth ? (
+      <MonthSelector variant="onCard" value={selectedMonth} maxMonth={maxMonth} onChange={onSelectMonth} />
+    ) : null;
+
   if (loading || !summary) {
     return (
       <View
@@ -185,6 +201,7 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
       >
         <View style={styles.glowTopRight} pointerEvents="none" />
         <View style={styles.glowBottomLeft} pointerEvents="none" />
+        {monthSelector}
         <View style={[styles.skeletonLine, { width: "52%", height: 18 }]} />
         <View style={[styles.skeletonLine, { width: "62%", height: 34, marginTop: spacing.md }]} />
         <View style={[styles.skeletonLine, { width: "100%", height: 10, marginTop: spacing.lg }]} />
@@ -192,8 +209,16 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
     );
   }
 
-  const currentMonthLabel = monthName(summary.month);
-  const previousMonthLabel = monthName(summary.previousMonth);
+  const isCurrentMonth = !maxMonth || summary.month === maxMonth;
+  const maxYear = maxMonth?.slice(0, 4);
+  const currentMonthLabel =
+    !maxYear || summary.month.slice(0, 4) === maxYear
+      ? monthName(summary.month)
+      : `${monthName(summary.month)} ${summary.month.slice(0, 4)}`;
+  const previousMonthLabel =
+    !maxYear || summary.previousMonth.slice(0, 4) === maxYear
+      ? monthName(summary.previousMonth)
+      : `${monthName(summary.previousMonth)} ${summary.previousMonth.slice(0, 4)}`;
   const hasCurrentMonthExpenses = summary.count > 0;
   const previousCents = summary.previousTotal !== null ? amountToCents(summary.previousTotal) : null;
   const variation = summary.variationPercent;
@@ -289,6 +314,8 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
       <View style={styles.glowBottomLeft} pointerEvents="none" />
       <View style={styles.glowTopLeft} pointerEvents="none" />
 
+      {monthSelector}
+
       <View style={styles.topRow}>
         <Text style={styles.monthLabel}>
           {SUMMARY_MESSAGES.spentInPrefix}
@@ -318,7 +345,9 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
       {!hasCurrentMonthExpenses ? (
         <View style={styles.emptyStatsBox} testID="month-no-stats-message">
           <Text style={styles.emptyStatsTitle}>{SUMMARY_MESSAGES.noStatsTitle(currentMonthLabel)}</Text>
-          <Text style={styles.emptyStatsSubtitle}>{SUMMARY_MESSAGES.noStatsSubtitle}</Text>
+          <Text style={styles.emptyStatsSubtitle}>
+            {isCurrentMonth ? SUMMARY_MESSAGES.noStatsSubtitle : SUMMARY_MESSAGES.noStatsPastSubtitle}
+          </Text>
         </View>
       ) : (
         <>
@@ -347,7 +376,9 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
               </Text>
               <View style={styles.barRows}>
                 <View style={styles.barItem}>
-                  <Text style={styles.barRowLabel}>{SUMMARY_MESSAGES.thisMonth}</Text>
+                  <Text style={styles.barRowLabel}>
+                    {isCurrentMonth ? SUMMARY_MESSAGES.thisMonth : capitalize(currentMonthLabel)}
+                  </Text>
                   <View style={styles.barTrack}>
                     <Animated.View
                       style={[
@@ -388,10 +419,8 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
               <View style={[styles.statTile, styles.statTileWide]}>
                 <Text style={styles.statLabel}>{SUMMARY_MESSAGES.statTopCategory}</Text>
                 <View style={styles.statTopRow}>
-                  <View style={[styles.dot, { backgroundColor: topCategory.color }]} />
-                  <Text style={styles.statValue} numberOfLines={1}>
-                    {topCategory.categoryName}
-                  </Text>
+                  <View style={[styles.dot, styles.statTopDot, { backgroundColor: topCategory.color }]} />
+                  <Text style={styles.statValue}>{topCategory.categoryName}</Text>
                 </View>
               </View>
             </View>
@@ -463,23 +492,30 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
                   })}
                 </View>
 
-                <View style={styles.actionsRow}>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel={expanded ? SUMMARY_MESSAGES.hideCategories : SUMMARY_MESSAGES.showCategories}
-                    accessibilityState={{ expanded }}
-                    onPress={() => setExpanded((value) => !value)}
-                    style={({ pressed }) => [styles.expandButton, pressed && styles.expandButtonPressed]}
-                  >
-                    <Text style={styles.expandText}>
-                      {expanded ? SUMMARY_MESSAGES.hideCategories : SUMMARY_MESSAGES.showCategories}
-                    </Text>
-                    <Ionicons
-                      name={expanded ? "chevron-up" : "chevron-down"}
-                      size={14}
-                      color="#CCFBF1"
-                    />
-                  </Pressable>
+                <View
+                  style={[
+                    styles.actionsRow,
+                    previousCategories.length === 0 && styles.actionsRowEnd,
+                  ]}
+                >
+                  {previousCategories.length > 0 && (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={expanded ? SUMMARY_MESSAGES.hideCategories : SUMMARY_MESSAGES.showCategories}
+                      accessibilityState={{ expanded }}
+                      onPress={() => setExpanded((value) => !value)}
+                      style={({ pressed }) => [styles.expandButton, pressed && styles.expandButtonPressed]}
+                    >
+                      <Text style={styles.expandText}>
+                        {expanded ? SUMMARY_MESSAGES.hideCategories : SUMMARY_MESSAGES.showCategories}
+                      </Text>
+                      <Ionicons
+                        name={expanded ? "chevron-up" : "chevron-down"}
+                        size={14}
+                        color="#CCFBF1"
+                      />
+                    </Pressable>
+                  )}
 
                   {onOpenStatistics && (
                     <Pressable
@@ -495,21 +531,21 @@ export function MonthSummaryCard({ summary, loading = false, onOpenStatistics }:
                 </View>
               </View>
 
-              {expanded && (
+              {expanded && previousCategories.length > 0 && (
                 <View style={styles.breakdownBox} testID="month-category-breakdown">
                   <Text style={styles.breakdownTitle}>
-                    {SUMMARY_MESSAGES.currentMonthCategories(currentMonthLabel)}
+                    {isCurrentMonth
+                      ? SUMMARY_MESSAGES.currentMonthCategories(currentMonthLabel)
+                      : SUMMARY_MESSAGES.selectedMonthCategories(currentMonthLabel)}
                   </Text>
                   {renderBreakdownRows(positiveCategories, "current")}
 
-                  {previousCategories.length > 0 && (
-                    <View style={styles.previousBreakdownSection} testID="month-previous-category-breakdown">
-                      <Text style={styles.breakdownTitle}>
-                        {SUMMARY_MESSAGES.previousMonthCategories(previousMonthLabel)}
-                      </Text>
-                      {renderBreakdownRows(previousCategories, "previous")}
-                    </View>
-                  )}
+                  <View style={styles.previousBreakdownSection} testID="month-previous-category-breakdown">
+                    <Text style={styles.breakdownTitle}>
+                      {SUMMARY_MESSAGES.previousMonthCategories(previousMonthLabel)}
+                    </Text>
+                    {renderBreakdownRows(previousCategories, "previous")}
+                  </View>
                 </View>
               )}
             </View>
@@ -690,10 +726,12 @@ const styles = StyleSheet.create({
   },
   statsRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: spacing.sm,
   },
   statTile: {
-    flex: 1,
+    flexGrow: 1,
+    flexBasis: 86,
     backgroundColor: "rgba(15, 23, 42, 0.16)",
     borderRadius: radius.md,
     paddingHorizontal: spacing.sm + 2,
@@ -701,18 +739,22 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   statTileWide: {
-    flex: 1.5,
+    flexGrow: 1.6,
+    flexBasis: 132,
   },
   statLabel: {
     fontFamily: fonts.body,
     fontSize: 11,
-    lineHeight: 14,
+    lineHeight: 15,
     color: "#CCFBF1",
   },
   statTopRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 5,
+  },
+  statTopDot: {
+    marginTop: 6,
   },
   statValue: {
     ...typography.label,
@@ -822,6 +864,9 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     flexWrap: "wrap",
     gap: spacing.sm,
+  },
+  actionsRowEnd: {
+    justifyContent: "flex-end",
   },
   expandButton: {
     flexDirection: "row",

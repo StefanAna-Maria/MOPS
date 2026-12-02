@@ -373,15 +373,25 @@ describe("Acasă - totalul lunii și variația (US-05)", () => {
     expect(await screen.findByTestId("month-category-bar")).toBeOnTheScreen();
     expect(screen.queryByTestId("month-category-breakdown")).toBeNull();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Vezi pe categorii" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Comparație cu luna trecută" }));
     expect(screen.getByTestId("month-category-breakdown")).toBeOnTheScreen();
     expect(screen.getByText("Luna curentă · noiembrie")).toBeOnTheScreen();
     expect(screen.getByTestId("month-previous-category-breakdown")).toBeOnTheScreen();
     expect(screen.getByText("Luna anterioară · octombrie")).toBeOnTheScreen();
     expect(screen.getByText("Sănătate")).toBeOnTheScreen();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Ascunde categoriile" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Ascunde comparația" }));
     expect(screen.queryByTestId("month-category-breakdown")).toBeNull();
+  });
+
+  it("hides the last-month comparison button when there are no previous-month categories", async () => {
+    respondWith([doc("a", "Mega Image", "2026-11-14", "100.00")], makeSummary({ previousByCategory: [] }));
+
+    await render(<HomeScreen />);
+    await screen.findByTestId("month-category-bar");
+
+    expect(screen.queryByRole("button", { name: "Comparație cu luna trecută" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Statistici detaliate" })).toBeOnTheScreen();
   });
 
   it("hides statistics and shows an empty-statistics message when there are no expenses this month", async () => {
@@ -404,7 +414,7 @@ describe("Acasă - totalul lunii și variația (US-05)", () => {
     expect(screen.queryByTestId("month-variation-badge")).toBeNull();
     expect(screen.queryByTestId("month-category-bar")).toBeNull();
     expect(screen.queryByTestId("month-quick-stats")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Statistici pe categorii" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Statistici detaliate" })).toBeNull();
   });
 
   it("highlights a category spotlight when tapping a category chip and clears it on second tap", async () => {
@@ -438,14 +448,14 @@ describe("Acasă - totalul lunii și variația (US-05)", () => {
     expect(await screen.findByText("20,00 lei economisiți față de octombrie")).toBeOnTheScreen();
   });
 
-  it("opens the full category statistics screen (US-16) when pressing Statistici pe categorii", async () => {
+  it("opens the full category statistics screen (US-16) when pressing Statistici detaliate", async () => {
     respondWith(
       [doc("a", "Mega Image", "2026-11-14", "800.00"), doc("b", "Benzinărie", "2026-11-13", "434.50", "TRANSPORT")],
       makeSummary(),
     );
 
     await render(<HomeScreen />);
-    await fireEvent.press(await screen.findByRole("button", { name: "Statistici pe categorii" }));
+    await fireEvent.press(await screen.findByRole("button", { name: "Statistici detaliate" }));
 
     expect(router.push).toHaveBeenCalledWith("/statistics");
   });
@@ -474,5 +484,90 @@ describe("Acasă - totalul lunii și variația (US-05)", () => {
     expect(await screen.findByText("eMAG")).toBeOnTheScreen();
     expect(screen.getByTestId("month-summary-total")).toHaveTextContent("352,76 lei");
     expect(screen.getByTestId("month-variation-text")).toHaveTextContent("+76%");
+  });
+
+  it("allows selecting any past month from the green summary card while blocking future months, and passes it to Statistics", async () => {
+    const novSummary = makeSummary({ month: "2026-11", total: "100.00", count: 1 });
+    const octSummary = makeSummary({
+      month: "2026-10",
+      total: "250.00",
+      count: 1,
+      previousMonth: "2026-09",
+      previousTotal: "200.00",
+      variationPercent: 25,
+      byCategory: [{ category: "HEALTH", categoryName: "Sănătate", total: "250.00", percent: 100, count: 1 }],
+    });
+    const march2025Summary = makeSummary({
+      month: "2025-03",
+      total: "420.00",
+      count: 1,
+      previousMonth: "2025-02",
+      previousTotal: null,
+      variationPercent: null,
+      byCategory: [{ category: "TRANSPORT", categoryName: "Transport", total: "420.00", percent: 100, count: 1 }],
+    });
+
+    apiFetchMock.mockImplementation(async (path: string) => {
+      const month = new URLSearchParams(path.split("?")[1]).get("month");
+      if (month === "2026-10") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            month: "2026-10",
+            documents: [doc("oct-1", "Farmacia Tei", "2026-10-12", "250.00", "HEALTH")],
+            summary: octSummary,
+          }),
+        };
+      }
+      if (month === "2025-03") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            month: "2025-03",
+            documents: [doc("m25-1", "OMV", "2025-03-08", "420.00", "TRANSPORT")],
+            summary: march2025Summary,
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          month: "2026-11",
+          documents: [doc("nov-1", "Mega Image", "2026-11-14", "100.00", "GROCERIES")],
+          summary: novSummary,
+        }),
+      };
+    });
+
+    await render(<HomeScreen />);
+
+    expect(await screen.findByText("Mega Image")).toBeOnTheScreen();
+    expect(screen.getByTestId("month-selector-trigger")).toHaveTextContent(/Noiembrie 2026/);
+    expect(screen.getByTestId("month-selector-next")).toBeDisabled();
+
+    // Go one month back via the arrow on the green card: updates both the card and the expense list.
+    await fireEvent.press(screen.getByTestId("month-selector-prev"));
+    expect(apiFetchMock).toHaveBeenLastCalledWith("/api/documents?context=personal&type=ALL&month=2026-10");
+    expect(await screen.findByText("Farmacia Tei")).toBeOnTheScreen();
+    expect(screen.getByText("Cheltuit în octombrie")).toBeOnTheScreen();
+    expect(screen.getByTestId("month-summary-total")).toHaveTextContent("250,00 lei");
+
+    // Open the month picker sheet: future months in 2026 are disabled, past years work.
+    await fireEvent.press(screen.getByTestId("month-selector-trigger"));
+    expect(screen.getByTestId("month-option-2026-12")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("month-picker-prev-year"));
+    await fireEvent.press(screen.getByTestId("month-option-2025-03"));
+
+    expect(apiFetchMock).toHaveBeenLastCalledWith("/api/documents?context=personal&type=ALL&month=2025-03");
+    expect(await screen.findByText("OMV")).toBeOnTheScreen();
+    expect(screen.getByText("Cheltuit în martie 2025")).toBeOnTheScreen();
+    expect(screen.getByTestId("month-summary-total")).toHaveTextContent("420,00 lei");
+
+    // Opening Statistics from a selected past month passes that month along.
+    await fireEvent.press(screen.getByRole("button", { name: "Statistici detaliate" }));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/statistics", params: { month: "2025-03" } });
   });
 });

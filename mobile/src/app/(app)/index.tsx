@@ -8,8 +8,9 @@ import { AccountMenu } from "@/components/account-menu";
 import { PrimaryButton } from "@/components/primary-button";
 import { ExpenseRow } from "@/components/expense-row";
 import { DocumentFilters } from "@/components/document-filters";
+import { MonthSelector } from "@/components/month-selector";
 import { MonthSummaryCard } from "@/components/month-summary-card";
-import { DEFAULT_DOCUMENT_FILTER, formatRecordCount, type DocumentFilter } from "@ocrinvoice/shared";
+import { DEFAULT_DOCUMENT_FILTER, isFutureMonth, type DocumentFilter } from "@ocrinvoice/shared";
 import { getGreeting } from "@/lib/greeting";
 import { useProfile } from "@/lib/profile-context";
 import { localTodayIso } from "@/lib/dates";
@@ -32,10 +33,12 @@ const EMPTY_FILTER_VISUALS: Record<
 function ListState({
   state,
   filter,
+  isCurrentMonth,
   onRetry,
 }: {
   state: MonthDocumentsState;
   filter: DocumentFilter;
+  isCurrentMonth: boolean;
   onRetry: () => void;
 }) {
   const t = useT();
@@ -56,7 +59,9 @@ function ListState({
       <View style={[styles.emptyIconCircle, { backgroundColor: visual.tint }]}>
         <Ionicons name={visual.icon} size={26} color={visual.color} />
       </View>
-      <Text style={styles.emptyTitle}>{HOME_MESSAGES.emptyByFilter[filter]}</Text>
+      <Text style={styles.emptyTitle}>
+        {isCurrentMonth ? HOME_MESSAGES.emptyByFilter[filter] : t.home.emptyPastByFilter[filter]}
+      </Text>
       <Text style={styles.emptySubtitle}>{HOME_MESSAGES.empty}</Text>
     </View>
   );
@@ -65,9 +70,21 @@ function ListState({
 export default function HomeScreen() {
   const t = useT();
   const { profile, activeContext } = useProfile();
+  const currentMonth = localTodayIso().slice(0, 7);
+  const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
+  const requestedMonth = selectedMonth && selectedMonth !== currentMonth ? selectedMonth : undefined;
   const [filter, setFilter] = useState<DocumentFilter>(DEFAULT_DOCUMENT_FILTER);
-  const { state, retry } = useMonthDocuments(activeContext, filter);
+  const { state, retry } = useMonthDocuments(activeContext, filter, requestedMonth);
+  const displayedMonth = selectedMonth ?? (state.status === "ok" ? state.summary.month : null) ?? currentMonth;
+  const isCurrentMonth = displayedMonth === currentMonth;
   const sections = state.status === "ok" ? groupByDay(state.documents, localTodayIso()) : [];
+
+  function handleSelectMonth(nextMonth: string) {
+    if (isFutureMonth(nextMonth, currentMonth)) {
+      return;
+    }
+    setSelectedMonth(nextMonth === currentMonth ? null : nextMonth);
+  }
 
   return (
     <SafeAreaView style={styles.safeArea} edges={["top", "bottom", "left", "right"]}>
@@ -93,12 +110,23 @@ export default function HomeScreen() {
             <Text style={styles.greeting}>
               {getGreeting()}, {profile?.firstName}
             </Text>
-            {state.status !== "error" && (
+            {state.status !== "error" ? (
               <MonthSummaryCard
                 summary={state.status === "ok" ? state.summary : null}
                 loading={state.status === "loading"}
-                onOpenStatistics={() => router.push("/statistics")}
+                selectedMonth={displayedMonth}
+                maxMonth={currentMonth}
+                onSelectMonth={handleSelectMonth}
+                onOpenStatistics={() =>
+                  requestedMonth
+                    ? router.push({ pathname: "/statistics", params: { month: requestedMonth } })
+                    : router.push("/statistics")
+                }
               />
+            ) : (
+              selectedMonth !== null && (
+                <MonthSelector value={displayedMonth} maxMonth={currentMonth} onChange={handleSelectMonth} />
+              )
             )}
             <PrimaryButton title={t.home.addExpense} onPress={() => router.push("/add-expense")} />
             <View style={styles.filters}>
@@ -109,7 +137,9 @@ export default function HomeScreen() {
             </View>
           </View>
         }
-        ListEmptyComponent={<ListState state={state} filter={filter} onRetry={retry} />}
+        ListEmptyComponent={
+          <ListState state={state} filter={filter} isCurrentMonth={isCurrentMonth} onRetry={retry} />
+        }
         renderSectionHeader={({ section }) => (
           <View style={styles.dayHeader} accessibilityRole="header">
             <Text style={styles.dayTitle}>{section.title}</Text>
