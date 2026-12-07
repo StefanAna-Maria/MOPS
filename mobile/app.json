@@ -7,10 +7,18 @@
     "icon": "./assets/images/icon.png",
     "scheme": "ocrinvoice",
     "userInterfaceStyle": "automatic",
+    "runtimeVersion": {
+      "policy": "sdkVersion"
+    },
     "ios": {
-      "icon": "./assets/expo.icon"
+      "icon": "./assets/expo.icon",
+      "bundleIdentifier": "com.mops.ocrinvoice",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
+      "package": "com.mops.ocrinvoice",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
@@ -53,6 +61,15 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8c274ef0-1f04-4782-b61c-85a1f0b266ca"
+      }
+    },
+    "owner": "andreeadimas-team",
+    "updates": {
+      "url": "https://u.expo.dev/8c274ef0-1f04-4782-b61c-85a1f0b266ca"
     }
   }
 }
