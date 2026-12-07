@@ -8,9 +8,9 @@ Vei avea **trei ferestre de terminal** deschise în același timp:
 |---|---|---|
 | 1. Server | API-ul (`server/`), pe portul 3000 | Da |
 | 2. Expo | Aplicația pentru telefon (`mobile/`) | Da |
-| 3. OCR | llama.cpp cu modelul Qwen3-VL, pe portul 8080 | Doar pentru scanarea bonurilor |
+| 3. OCR | llama.cpp cu modelul Qwen3-VL, pe portul 8080 | Doar pentru scanarea bonurilor, și nici atunci dacă folosești modelul partajat (pasul 7.0) |
 
-Fără fereastra 3 merge tot în afară de scanare: la „Continuă” după poză vei vedea „Documentul nu a putut fi citit. Serviciul de citire nu răspunde.”
+Fără OCR merge tot în afară de scanare: la „Continuă” după poză vei vedea „Documentul nu a putut fi citit. Serviciul de citire nu răspunde.”
 
 ---
 
@@ -86,7 +86,8 @@ Deschide `server/.env` și completează:
 | `RESEND_API_KEY` | Lasă gol |
 | `EMAIL_FROM` | Lasă cum e |
 | `ALLOW_EXPO_GO` | Lasă gol (se folosește doar pe Vercel) |
-| `OCR_URL` | `http://127.0.0.1:8080` (unde rulează llama.cpp) |
+| `OCR_URL` | `https://poster-darkroom-bottom.ngrok-free.dev` (modelul partajat, pasul 7.0) sau `http://127.0.0.1:8080` (llama.cpp pe calculatorul tău, pașii 7.1–7.3) |
+| `OCR_API_KEY` | Cheia modelului partajat (o primești în privat, nu o pune în git). Goală pentru llama.cpp pe calculatorul tău |
 | `OCR_TIMEOUT_MS` | `300000` (5 minute) |
 | `UPLOAD_DIR` | `uploads` (pozele scanate se salvează în `server/uploads/`, care nu intră în git) |
 
@@ -196,7 +197,34 @@ Aplicația găsește singură serverul pe calculatorul tău (aceeași adresă ca
 
 ## 7. Citirea automată a bonurilor — OCR (fereastra 3, opțional)
 
-Scanarea folosește modelul **Qwen3-VL 4B** rulat local cu **llama.cpp**. Le descarci o singură dată.
+Ai două variante:
+
+- **modelul partajat** (pasul 7.0): nu instalezi nimic și nu ai nevoie de fereastra 3;
+- **modelul pe calculatorul tău** (pașii 7.1–7.3): **Qwen3-VL 4B** rulat local cu **llama.cpp**, pe care le descarci o singură dată.
+
+### 7.0 Modelul partajat (fără instalare)
+
+Un **Qwen3-VL 30B** rulează pe un Mac din echipă, cu placa video, și e accesibil printr-un tunel ngrok la adresa:
+
+**https://poster-darkroom-bottom.ngrok-free.dev**
+
+Un bon se citește în aproximativ **10 secunde**. Adresa e protejată de o cheie, pe care o primești în privat de la cine rulează modelul.
+
+1. În `server/.env` pune:
+   ```
+   OCR_URL="https://poster-darkroom-bottom.ngrok-free.dev"
+   OCR_API_KEY="cheia primită"
+   ```
+2. Repornește serverul (Ctrl+C și `npm run dev`).
+3. Pe Vercel pui aceleași două variabile în **Settings → Environment Variables**, apoi faci **Redeploy**.
+
+Verifică dacă modelul e pornit: https://poster-darkroom-bottom.ngrok-free.dev/health trebuie să arate `{"status":"ok"}`.
+
+Bine de știut:
+
+- Citirea merge doar cât timp acel Mac e pornit.
+- Modelul citește un singur document odată. Dacă mai citește cineva în același timp, cererea ta așteaptă la coadă.
+- **Nu pune niciodată cheia în git.** Repo-ul e public.
 
 ### 7.1 Descarcă llama.cpp
 
@@ -290,6 +318,7 @@ Apoi repornește serverul (Ctrl+C și `npm run dev`) și Expo (Ctrl+C și `npx e
 | Logarea eșuează din aplicație, deși parola e bună | Adresa rețelei nu începe cu `192.168.` sau `NODE_ENV` nu e `development` | Verifică `NODE_ENV="development"` în `server/.env`. Serverul acceptă în dezvoltare doar adrese `192.168.*`: folosește o rețea Wi-Fi de acest tip (sau hotspotul telefonului). |
 | Nu primesc codul de confirmare pe email | Fără Gmail sau Resend configurat, emailurile nu se trimit; cu Gmail, parola de aplicație poate fi greșită | Local: caută `[email-otp]` în fereastra serverului. Cu Gmail: caută `Failed to run background task` în log (`Invalid login` = parolă de aplicație greșită) și verifică folderul Spam. |
 | `Documentul nu a putut fi citit. Serviciul de citire nu răspunde.` | llama.cpp nu rulează sau a rămas fără memorie | Pornește fereastra 3 (pasul 7.3), cu `-c 16384 -np 1`. Verifică http://127.0.0.1:8080/health. |
+| Același mesaj, cu modelul partajat (pasul 7.0) | Mac-ul cu modelul e oprit sau `OCR_API_KEY` e greșită | Deschide https://poster-darkroom-bottom.ngrok-free.dev/health. Dacă arată `{"status":"ok"}`, cheia e greșită: în fereastra serverului apare `answered HTTP 401`. |
 | `Citirea a durat prea mult` | Calculator lent (fără placă video) sau bon foarte lung | Mărește `OCR_TIMEOUT_MS` în `server/.env` (de exemplu `600000` = 10 minute) și repornește serverul. |
 | Etapele de citire rămân la „Citim documentul” până la final | Serverul nu primește răspunsul llama.cpp pe bucăți (streaming) | Actualizează la ultima versiune din `main` (repararea din 21.11.2026) și repornește serverul. |
 | `Nu am putut trimite poza` | Poza nu a ajuns la server | Uită-te în fereastra Expo după linia `Scan upload failed:` — spune motivul exact. |

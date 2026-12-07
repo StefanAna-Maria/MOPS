@@ -27,6 +27,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   delete process.env.OCR_URL;
+  delete process.env.OCR_API_KEY;
 });
 
 describe("readReceipt", () => {
@@ -48,6 +49,26 @@ describe("readReceipt", () => {
       { type: "image_url", image_url: { url: "data:image/jpeg;base64,AQID" } },
       { type: "text", text: OCR_PROMPT },
     ]);
+  });
+
+  it("sends no key to a local llama.cpp (OCR_API_KEY unset)", async () => {
+    fetchMock.mockResolvedValue(ocrAnswer('{"merchant": null}'));
+
+    await readReceipt(IMAGE, "image/jpeg");
+
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({ "Content-Type": "application/json" });
+  });
+
+  it("sends OCR_API_KEY as a Bearer key to the shared model", async () => {
+    process.env.OCR_API_KEY = "cheie-test";
+    fetchMock.mockResolvedValue(ocrAnswer('{"merchant": null}'));
+
+    await readReceipt(IMAGE, "image/jpeg");
+
+    expect(fetchMock.mock.calls[0][1].headers).toEqual({
+      "Content-Type": "application/json",
+      Authorization: "Bearer cheie-test",
+    });
   });
 
   it("CA-10.2: OCR_UNAVAILABLE when the service is not running", async () => {

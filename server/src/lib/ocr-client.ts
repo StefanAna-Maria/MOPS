@@ -22,6 +22,17 @@ function ocrUrl() {
   return (process.env.OCR_URL || "http://127.0.0.1:8080").replace(/\/+$/, "");
 }
 
+/**
+ * The OCR service's key, when it asks for one: the shared Qwen3-VL 30B behind the tunnel (docs/SETUP.md, step 7.0)
+ * does, and so does llama.cpp started with `--api-key`. Unset (your own llama.cpp), no key is sent.
+ */
+function ocrHeaders(): Record<string, string> {
+  const key = process.env.OCR_API_KEY?.trim();
+  return key
+    ? { "Content-Type": "application/json", Authorization: `Bearer ${key}` }
+    : { "Content-Type": "application/json" };
+}
+
 function ocrTimeoutMs() {
   const value = Number(process.env.OCR_TIMEOUT_MS);
   // A long receipt (11 lines, 2026-11-15) took ~2 minutes on the 4B model with integrated graphics.
@@ -146,7 +157,7 @@ async function requestOcr(content: ContentPart[], onProgress?: (partialText: str
   try {
     response = await fetch(`${ocrUrl()}/v1/chat/completions`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: ocrHeaders(),
       signal: AbortSignal.timeout(ocrTimeoutMs()),
       body: JSON.stringify({
         temperature: 0,
