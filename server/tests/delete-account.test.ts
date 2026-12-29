@@ -49,11 +49,11 @@ const exists = (file: string) =>
   );
 
 /** A user with one of everything: profile, company, category, documents (manual and scanned) and uploaded files. */
-async function userWithData() {
+async function userWithData(cui = "RO 14399840") {
   const user = await createSignedInUser();
   const { id: userId } = await prisma.user.findUniqueOrThrow({ where: { email: user.email } });
   await get("/api/me", { cookie: user.cookie });
-  await send("POST", "/api/company", { cui: "RO 14399840", name: "Exemplu SRL", address: "Str. 1" }, {
+  await send("POST", "/api/company", { cui, name: "Exemplu SRL", address: "Str. 1" }, {
     cookie: user.cookie,
   });
   await send("POST", "/api/categories", { name: "Sală de sport" }, { cookie: user.cookie });
@@ -103,7 +103,7 @@ async function rowsOf(userId: string) {
       prisma.session.count({ where: { userId } }),
       prisma.account.count({ where: { userId } }),
       prisma.profile.count({ where: { userId } }),
-      prisma.company.count({ where: { ownerId: userId } }),
+      prisma.companyMember.count({ where: { userId } }),
       prisma.category.count({ where: { userId } }),
       prisma.document.count({ where: { userId } }),
       prisma.documentLine.count({ where: { document: { userId } } }),
@@ -132,6 +132,7 @@ describe("DELETE /api/me", () => {
 
     expect(response.status).toBe(204);
     expect(Object.values(await rowsOf(user.userId)).every((count) => count === 0)).toBe(true);
+    expect(await prisma.company.count()).toBe(0);
     expect(await prisma.documentLine.count()).toBe(0);
     expect(await prisma.ocrResult.count()).toBe(0);
   });
@@ -162,8 +163,8 @@ describe("DELETE /api/me", () => {
   });
 
   it("CA-12.1: the other users keep their account, documents and files", async () => {
-    const leaving = await userWithData();
-    const staying = await userWithData();
+    const leaving = await userWithData("RO 14399840");
+    const staying = await userWithData("RO 123456789");
     await requestPasswordReset(staying.email);
     const before = await rowsOf(staying.userId);
 
@@ -216,5 +217,72 @@ describe("DELETE /api/me", () => {
     const created = await prisma.user.findUniqueOrThrow({ where: { email: user.email } });
     expect(created.id).not.toBe(user.userId);
     expect(await prisma.document.count({ where: { userId: created.id } })).toBe(0);
+  });
+
+  it("US-21: deleting an admin account keeps the company and promotes the oldest remaining colleague", async () => {
+    const admin = await createSignedInUser();
+    const firstEmployee = await createSignedInUser();
+    const secondEmployee = await createSignedInUser();
+
+    const created = await (
+      await send("POST", "/api/company", { cui: "RO 14399840", name: "Exemplu SRL", address: "Str. 1" }, {
+        cookie: admin.cookie,
+      })
+    ).json();
+
+    const { clearSentEmails } = await import("../src/lib/email.js");
+    const { lastCodeSentTo } = await import("./helpers.js");
+    clearSentEmails();
+
+    await send("POST", "/api/company/invitations", { email: firstEmployee.email }, { cookie: admin.cookie });
+    const firstCode = lastCodeSentTo(firstEmployee.email)!;
+    await send("POST", "/api/company/join", { cui: "RO 14399840", code: firstCode }, { cookie: firstEmployee.cookie });
+
+    await send("POST", "/api/company/invitations", { email: secondEmployee.email }, { cookie: admin.cookie });
+    const secondCode = lastCodeSentTo(secondEmployee.email)!;
+    await send("POST", "/api/company/join", { cui: "RO 14399840", code: secondCode }, { cookie: secondEmployee.cookie });
+
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Bucharest" }).format(new Date());
+    await send(
+      "POST",
+      "/api/documents/manual",
+      { clientRequestId: randomUUID(), context: "company", description: "Factură coleg", amount: "100", date: today },
+      { cookie: firstEmployee.cookie },
+    );
+
+    expect((await deleteMe(admin.cookie)).status).toBe(204);
+
+    // Company still exists and colleague's company document is intact.
+    expect(await prisma.company.count({ where: { id: created.company.id } })).toBe(1);
+    const docs = await (await get("/api/documents?context=company", { cookie: firstEmployee.cookie })).json();
+    expect(docs.documents).toHaveLength(1);
+
+    // Oldest remaining member became ADMIN, second remains EMPLOYEE.
+    const firstMe = await (await get("/api/me", { cookie: firstEmployee.cookie })).json();
+    const secondMe = await (await get("/api/me", { cookie: secondEmployee.cookie })).json();
+    expect(firstMe.company.role).toBe("ADMIN");
+    expect(secondMe.company.role).toBe("EMPLOYEE");
+  });
+
+  it("US-21: deleting an employee account keeps the company and the administrator intact", async () => {
+    const admin = await createSignedInUser();
+    const employee = await createSignedInUser();
+
+    await send("POST", "/api/company", { cui: "RO 14399840", name: "Exemplu SRL", address: "Str. 1" }, {
+      cookie: admin.cookie,
+    });
+    const { clearSentEmails } = await import("../src/lib/email.js");
+    const { lastCodeSentTo } = await import("./helpers.js");
+    clearSentEmails();
+
+    await send("POST", "/api/company/invitations", { email: employee.email }, { cookie: admin.cookie });
+    const code = lastCodeSentTo(employee.email)!;
+    await send("POST", "/api/company/join", { cui: "RO 14399840", code }, { cookie: employee.cookie });
+
+    expect((await deleteMe(employee.cookie)).status).toBe(204);
+
+    const adminMe = await (await get("/api/me", { cookie: admin.cookie })).json();
+    expect(adminMe.company.name).toBe("Exemplu SRL");
+    expect(adminMe.company.role).toBe("ADMIN");
   });
 });

@@ -184,6 +184,22 @@ export const en: Messages = {
     registrationNumber: "Trade Register no. (optional)",
     vatPayer: "VAT payer",
     saveFailedTitle: "Could not save the company",
+    changeCui: "Folosește alt CUI",
+    lookupFailedTitle: "Nu am putut verifica CUI-ul",
+    existsTitle: "Firma există deja",
+    existsSubtitle: (name?: string) =>
+      name
+        ? `Firma „${name}” este deja înregistrată. Introdu codul de invitație primit pe email.`
+        : "Această firmă este deja înregistrată. Introdu codul de invitație primit pe email.",
+    inviteCodeLabel: "Cod de invitație",
+    joinSubmit: "Intră în firmă",
+    inviteWrongTitle: "Cod greșit",
+    inviteWrong: "Codul nu este valid pentru adresa ta de email. Verifică emailul și încearcă din nou.",
+    inviteExpiredTitle: "Codul a expirat",
+    inviteExpired: "Codul de invitație a expirat. Cere administratorului o invitație nouă.",
+    inviteUsedTitle: "Cod deja folosit",
+    inviteUsed: "Acest cod de invitație a fost deja folosit. Cere administratorului un cod nou.",
+    joinFailedTitle: "Nu ai putut intra în firmă",
   },
   profile: {
     personal: "Personal",
@@ -203,9 +219,29 @@ export const en: Messages = {
     changePassword: "Change password",
     company: "Company",
     addCompany: "Add a company",
+    inviteToCompany: "Invită în firmă",
     language: "Language",
     version: "App version",
     signOut: "Sign out",
+  },
+  invite: {
+    title: "Invită în firmă",
+    subtitle: (companyName: string) =>
+      `Trimite pe email un cod de invitație pentru ${companyName}. Codul este valabil 7 zile.`,
+    emailLabel: "Emailul colegului",
+    emailInvalid: "Scrie o adresă de email validă.",
+    submit: "Trimite invitația",
+    sentTitle: "Invitație trimisă",
+    sentMessage: (email: string, companyName: string) =>
+      `Am trimis pe ${email} codul de invitație pentru ${companyName}.`,
+    backToAccount: "Înapoi la Contul meu",
+    forbiddenTitle: "Acces refuzat",
+    forbidden: "Doar administratorul firmei poate trimite invitații.",
+    alreadyMemberTitle: "Este deja în firmă",
+    alreadyMember: "Acest coleg face deja parte din firmă.",
+    selfTitle: "Nu te poți invita pe tine",
+    self: "Ești deja administratorul acestei firme.",
+    failedTitle: "Nu am putut trimite invitația",
   },
   deleteAccount: {
     open: "Delete account",

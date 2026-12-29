@@ -22,11 +22,13 @@ model User {
   updatedAt     DateTime   @updatedAt
   sessions      Session[]
   accounts      Account[]
-  profile       Profile?
-  company       Company?
-  documents     Document[]
-  files         File[]
-  categories    Category[]
+  profile           Profile?
+  companyMembership CompanyMember?
+  sentInvitations   CompanyInvitation[] @relation("SentInvitations")
+  usedInvitations   CompanyInvitation[] @relation("UsedInvitations")
+  documents         Document[]
+  files             File[]
+  categories        Category[]
 
   usageType String @default("PERSONAL")
 
@@ -110,20 +112,54 @@ model Profile {
 }
 
 model Company {
-  id                 String     @id @default(cuid())
-  ownerId            String     @unique
-  owner              User       @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  cui                String
+  id                 String              @id @default(cuid())
+  cui                String              @unique
   name               String
   address            String
   registrationNumber String?
-  vatPayer           Boolean    @default(false)
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
+  vatPayer           Boolean             @default(false)
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  members            CompanyMember[]
+  invitations        CompanyInvitation[]
   documents          Document[]
   files              File[]
 
   @@map("company")
+}
+
+// US-21: a user's membership and role ("ADMIN" | "EMPLOYEE") in a company.
+model CompanyMember {
+  id        String   @id @default(cuid())
+  companyId String
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  userId    String   @unique
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role      String
+  createdAt DateTime @default(now())
+
+  @@index([companyId])
+  @@map("company_member")
+}
+
+// US-21: an email invitation to join a company as an employee. Only a salted hash of the code is stored (CA-21.8).
+model CompanyInvitation {
+  id          String    @id @default(cuid())
+  companyId   String
+  company     Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  invitedById String?
+  invitedBy   User?     @relation("SentInvitations", fields: [invitedById], references: [id], onDelete: SetNull)
+  email       String
+  codeHash    String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  usedById    String?
+  usedBy      User?     @relation("UsedInvitations", fields: [usedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime  @default(now())
+
+  @@index([companyId, email])
+  @@index([email])
+  @@map("company_invitation")
 }
 
 model Document {

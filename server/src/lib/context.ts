@@ -14,9 +14,9 @@ export async function resolveContext(userId: string, context: unknown): Promise<
   if (!isDocumentContext(context)) {
     return { ok: false, status: 400, code: "INVALID_CONTEXT" };
   }
-  const company = await prisma.company.findUnique({ where: { ownerId: userId }, select: { id: true } });
-  if (!company) {
+  const membership = await prisma.companyMember.findUnique({ where: { userId }, select: { companyId: true } });
+  if (!membership) {
     return { ok: false, status: 404, code: "COMPANY_NOT_FOUND" };
   }
-  return { ok: true, companyId: company.id };
+  return { ok: true, companyId: membership.companyId };
 }

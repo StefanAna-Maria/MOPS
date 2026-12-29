@@ -15,7 +15,7 @@ jest.mock("@/lib/api", () => ({ apiFetch: jest.fn() }));
 jest.mock("@/lib/auth-client", () => ({
   authClient: { useSession: () => ({ data: { user: { email: "ana@example.com" } } }) },
 }));
-const mockCompany: { value: { name: string } | null } = { value: null };
+const mockCompany: { value: { name: string; role: "ADMIN" | "EMPLOYEE" } | null } = { value: null };
 jest.mock("@/lib/profile-context", () => ({
   useProfile: () => ({
     profile: { firstName: "Ana", lastName: "Popescu" },
@@ -85,12 +85,24 @@ describe("Contul meu", () => {
     expect(router.push).toHaveBeenLastCalledWith("/add-company");
   });
 
-  it("shows the company's name instead of Adaugă firma when there is one", async () => {
-    mockCompany.value = { name: "Exemplu SRL" };
+  it("CA-21.6: shows the company's name and Invită în firmă for an ADMIN", async () => {
+    mockCompany.value = { name: "Exemplu SRL", role: "ADMIN" };
 
     await render(<SettingsScreen />);
 
     expect(screen.getByText("Exemplu SRL")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Adaugă firma" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Invită în firmă" }));
+    expect(router.push).toHaveBeenLastCalledWith("/invite-member");
+  });
+
+  it("CA-21.9: hides Invită în firmă for an EMPLOYEE", async () => {
+    mockCompany.value = { name: "Exemplu SRL", role: "EMPLOYEE" };
+
+    await render(<SettingsScreen />);
+
+    expect(screen.getByText("Exemplu SRL")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: "Invită în firmă" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Adaugă firma" })).toBeNull();
   });
 });
