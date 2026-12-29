@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import { prisma } from "../lib/prisma.js";
+import { findUserCompany } from "../lib/company.js";
 import { deleteAccount } from "../lib/delete-account.js";
 import { requireSession, type SessionVariables } from "../lib/session.js";
 
@@ -17,7 +18,7 @@ me.get("/", async (c) => {
       personalEnabled: user.usageType !== "COMPANY",
     },
   });
-  const company = await prisma.company.findUnique({ where: { ownerId: user.id } });
+  const company = await findUserCompany(user.id);
   return c.json({
     user: { id: user.id, email: user.email, usageType: user.usageType },
     profile,

@@ -14,14 +14,22 @@ export type Profile = {
   personalEnabled: boolean;
 };
 
+export const COMPANY_ROLES = ["ADMIN", "EMPLOYEE"] as const;
+
+export type CompanyRole = (typeof COMPANY_ROLES)[number];
+
+export function isCompanyRole(value: unknown): value is CompanyRole {
+  return typeof value === "string" && (COMPANY_ROLES as readonly string[]).includes(value);
+}
+
 export type Company = {
   id: string;
-  ownerId: string;
   cui: string;
   name: string;
   address: string;
   registrationNumber: string | null;
   vatPayer: boolean;
+  role: CompanyRole;
 };
 
 export type MeResponse = {

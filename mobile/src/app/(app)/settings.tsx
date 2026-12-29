@@ -3,7 +3,7 @@ import { Alert, StyleSheet, Text, View } from "react-native";
 import { DeleteAccountSheet } from "@/components/delete-account-sheet";
 import { showServerUnavailable } from "@/lib/alerts";
 import { deleteAccount } from "@/lib/delete-account";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import Constants from "expo-constants";
 import { Screen } from "@/components/screen";
 import { PrimaryButton } from "@/components/primary-button";
@@ -84,7 +84,22 @@ export default function SettingsScreen() {
           onPress={() => router.push("/change-password")}
         />
         {company ? (
-          <SettingsRow icon="briefcase-outline" label={t.settings.company} value={company.name} last />
+          <>
+            <SettingsRow
+              icon="briefcase-outline"
+              label={t.settings.company}
+              value={company.name}
+              last={company.role !== "ADMIN"}
+            />
+            {company.role === "ADMIN" ? (
+              <SettingsRow
+                icon="person-add-outline"
+                label={t.settings.inviteToCompany}
+                onPress={() => router.push("/invite-member" as Href)}
+                last
+              />
+            ) : null}
+          </>
         ) : (
           <SettingsRow
             icon="briefcase-outline"

@@ -372,9 +372,9 @@ describe("GET /api/documents/:id", () => {
 describe("personal and company documents", () => {
   const company = { cui: "RO 14399840", name: "Exemplu SRL", address: "Str. Exemplu nr. 1, București" };
 
-  async function userWithCompany() {
+  async function userWithCompany(cui = company.cui) {
     const user = await createSignedInUser();
-    await send("POST", "/api/company", company, { cookie: user.cookie });
+    await send("POST", "/api/company", { ...company, cui }, { cookie: user.cookie });
     return user;
   }
 
@@ -438,9 +438,9 @@ describe("personal and company documents", () => {
   });
 
   it("never shows another user's company documents", async () => {
-    const owner = await userWithCompany();
+    const owner = await userWithCompany("RO 14399840");
     await add(owner.cookie, "Al firmei altcuiva", "company");
-    const other = await userWithCompany();
+    const other = await userWithCompany("RO 123456789");
 
     expect(await listMerchants(other.cookie, "company")).toEqual([]);
   });

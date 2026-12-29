@@ -93,6 +93,25 @@ export function emailLanguage(acceptLanguage: string | null | undefined): EmailL
 
 const code = (otp: string) => `<p style="font-size:28px;letter-spacing:6px"><b>${otp}</b></p>`;
 
+function escapeHtml(value: string) {
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+export function companyInvitationEmail(to: string, companyName: string, cui: string, inviteCode: string): Email {
+  const safeName = escapeHtml(companyName);
+  const safeCui = escapeHtml(cui);
+  return {
+    to,
+    subject: `Invitație în firma ${companyName}`,
+    text: `Ai fost invitat să intri în firma ${companyName} (CUI ${cui}) în MOPS.\nCodul tău de invitație este ${inviteCode}. Poate fi folosit o singură dată pentru această adresă de email și expiră în 7 zile.`,
+    html: `<p>Ai fost invitat să intri în firma <b>${safeName}</b> (CUI ${safeCui}) în MOPS.</p><p>Codul tău de invitație este:</p>${code(inviteCode)}<p>Poate fi folosit o singură dată pentru această adresă de email și expiră în 7 zile.</p>`,
+  };
+}
+
 export function passwordResetEmail(to: string, otp: string, language: EmailLanguage = "ro"): Email {
   if (language === "en") {
     return {

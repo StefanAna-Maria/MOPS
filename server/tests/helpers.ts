@@ -99,5 +99,5 @@ export async function createSignedInUser(extra: Record<string, unknown> = {}) {
 }
 
 export async function resetDatabase() {
-  await prisma.$executeRawUnsafe('TRUNCATE TABLE "user", "verification", "rateLimit" CASCADE');
+  await prisma.$executeRawUnsafe('TRUNCATE TABLE "user", "company", "verification", "rateLimit" CASCADE');
 }
